@@ -37,6 +37,8 @@ class ReadingPositionManagerTest {
             totalContentLength = totalContentLength,
             pageCurrent = pageCurrent,
             pageTotal = pageTotal,
+            textOffset = textOffset,
+            scrollY = scrollY,
             settings = ReaderSettings(),
             readingPercentage = readingPercentage,
             isLoading = isLoading
@@ -120,5 +122,44 @@ class ReadingPositionManagerTest {
         val job = m.requestSaveImmediate(-1, "epub", state(), this)
         job.join()
         coVerify(exactly = 0) { repo.saveReadingPosition(any()) }
+    }
+
+    @Test
+    fun `requestSaveImmediate ignores state while isLoading is true`() = runBlocking {
+        val repo = mockk<BookDataRepository>(relaxed = true)
+        val m = newManager(repo)
+        val s = state(currentChapter = 2, pageCurrent = 5, isLoading = true)
+        val job = m.requestSaveImmediate(7, "epub", s, this)
+        job.join()
+        coVerify(exactly = 0) { repo.saveReadingPosition(any()) }
+    }
+
+    @Test
+    fun `savePositionNow ignores state when positionRestored is false`() = runBlocking {
+        val repo = mockk<BookDataRepository>(relaxed = true)
+        val m = newManager(repo)
+        val flow = kotlinx.coroutines.flow.MutableStateFlow(
+            state(currentChapter = 0, pageCurrent = 0, isLoading = false).copy(positionRestored = false)
+        )
+        m.savePositionNow(7, "epub", flow, this)
+        kotlinx.coroutines.delay(50)
+        coVerify(exactly = 0) { repo.saveReadingPosition(any()) }
+    }
+
+    @Test
+    fun `savePositionNow writes when loaded and positionRestored is true`() = runBlocking {
+        val repo = mockk<BookDataRepository>(relaxed = true)
+        val m = newManager(repo)
+        val flow = kotlinx.coroutines.flow.MutableStateFlow(
+            state(currentChapter = 3, pageCurrent = 2, textOffset = 450, isLoading = false)
+                .copy(positionRestored = true)
+        )
+        m.savePositionNow(7, "epub", flow, this)
+        kotlinx.coroutines.delay(50)
+        coVerify(exactly = 1) {
+            repo.saveReadingPosition(match {
+                it.bookId == 7 && it.chapterIndex == 3 && it.pageIndex == 2 && it.textOffset == 450
+            })
+        }
     }
 }

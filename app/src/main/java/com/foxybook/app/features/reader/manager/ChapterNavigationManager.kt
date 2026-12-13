@@ -9,16 +9,39 @@ import com.foxybook.app.features.reader.ReaderState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-<<<<<<< HEAD
-=======
-import kotlinx.coroutines.joinAll
->>>>>>> d24a20e (FoxyBook v1.9)
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+data class InitialReaderTarget(
+    val chapterIndex: Int = -1,
+    val textOffset: Int = 0,
+    val scrollPosition: Int = 0,
+    val pageIndex: Int = 0
+)
+
+/**
+ * Ищет ближайшую непустую главу: сначала [start] и дальше по книге,
+ * затем — назад от [start]. Возвращает -1, если непустых глав нет вовсе.
+ */
+internal suspend fun findNearestNonEmptyChapter(
+    start: Int,
+    chapterCount: Int,
+    hasContent: suspend (Int) -> Boolean
+): Int {
+    if (chapterCount <= 0) return -1
+    val from = start.coerceIn(0, chapterCount - 1)
+    for (i in from until chapterCount) {
+        if (hasContent(i)) return i
+    }
+    for (i in from - 1 downTo 0) {
+        if (hasContent(i)) return i
+    }
+    return -1
+}
 
 class ChapterNavigationManager(
     private val bookParser: BookParser,
@@ -26,8 +49,10 @@ class ChapterNavigationManager(
 ) {
     private var bookId: Int = -1
     private var format: String = ""
-    private var scopeJob: Job? = null
-    private var scopeJob2: Job? = null
+    private var lastAppliedTarget: InitialReaderTarget? = null
+    private var bookmarksJob: Job? = null
+    private var highlightsJob: Job? = null
+    private var preloadJob: Job? = null
 
     fun setBookInfo(bookId: Int, format: String) {
         this.bookId = bookId
@@ -41,48 +66,95 @@ class ChapterNavigationManager(
      * Загружает книгу, возвращает обновлённый state.
      */
     suspend fun loadBook(
-        filePath: String, bId: Int, fmt: String,
-        state: ReaderState, stateFlow: MutableStateFlow<ReaderState>
+        filePath: String,
+        bId: Int,
+        fmt: String,
+        state: ReaderState,
+        stateFlow: MutableStateFlow<ReaderState>,
+        scope: CoroutineScope,
+        initialTarget: InitialReaderTarget? = null
     ): ReaderState {
         Log.d("ReaderNav", "loadBook: path=$filePath, id=$bId, format=$fmt")
         if (state.book?.filePath == filePath && !state.isLoading) {
+            if (initialTarget != null && initialTarget.chapterIndex >= 0 && initialTarget != lastAppliedTarget) {
+                lastAppliedTarget = initialTarget
+                stateFlow.update {
+                    it.copy(
+                        currentChapter = initialTarget.chapterIndex.coerceIn(0, (state.book.chapters.size - 1).coerceAtLeast(0)),
+                        textOffset = initialTarget.textOffset.coerceAtLeast(0),
+                        scrollY = initialTarget.scrollPosition.coerceAtLeast(0),
+                        scrollOffset = 0,
+                        pageCurrent = initialTarget.pageIndex.coerceAtLeast(0),
+                        positionRestored = true,
+                        lastPositionRestoreTrigger = System.currentTimeMillis()
+                    )
+                }
+            }
             Log.d("ReaderNav", "loadBook: Book already loaded, skipping")
-            return state
+            return stateFlow.value
         }
 
         bookId = bId
         format = fmt
-        stateFlow.update { it.copy(isLoading = true, error = null) }
+        lastAppliedTarget = initialTarget
+        cancelPendingJobs()
+
+        stateFlow.update {
+            it.copy(
+                book = null,
+                chapterBlocks = emptyMap(),
+                chapterPages = emptyMap(),
+                pageVersions = emptyMap(),
+                chapterTitlesExtracted = emptyMap(),
+                bookmarks = emptyList(),
+                highlights = emptyList(),
+                activeSelection = null,
+                activeHighlightForEdit = null,
+                showHighlightEditor = false,
+                isLoading = true,
+                positionRestored = false,
+                error = null
+            )
+        }
 
         Log.d("ReaderNav", "loadBook: STEP 1 - parsing book")
         val book = try {
             bookParser.parse(filePath, fmt, bId)
         } catch (e: Exception) {
             Log.e("ReaderNav", "loadBook: parse failed", e)
-            stateFlow.update { it.copy(isLoading = false, error = "Ошибка открытия книги: ${e.localizedMessage ?: "неизвестная ошибка"}") }
+            stateFlow.update {
+                it.copy(
+                    isLoading = false,
+                    error = "Ошибка открытия книги: ${e.localizedMessage ?: "неизвестная ошибка"}"
+                )
+            }
             return stateFlow.value
         }
 
         if (book == null) {
-            stateFlow.update { it.copy(isLoading = false, error = "Ошибка открытия книги") }
+            stateFlow.update { it.copy(isLoading = false, error = "Не удалось открыть файл книги") }
             return stateFlow.value
         }
         Log.d("ReaderNav", "loadBook: STEP 2 - parsed OK, chapters=${book.chapters.size}")
 
         stateFlow.update { it.copy(book = book) }
 
-        // Precompute text content lengths per chapter
         val chapterLengths = book.chapters.map { chapter ->
             chapter.htmlContent.replace(Regex("<[^>]*>"), "").replace(Regex("\\s+"), " ").trim().length
         }
         val totalContentLength = chapterLengths.sumOf { it.toLong() }
         val initialPageEstimate = if (totalContentLength > 0)
             (totalContentLength / 600).toInt().coerceAtLeast(1) else 0
-        stateFlow.update { it.copy(chapterLengths = chapterLengths, totalContentLength = totalContentLength, totalBookPages = initialPageEstimate) }
+        stateFlow.update {
+            it.copy(
+                chapterLengths = chapterLengths,
+                totalContentLength = totalContentLength,
+                totalBookPages = initialPageEstimate
+            )
+        }
 
         // Load bookmarks
-        scopeJob?.cancel()
-        scopeJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        bookmarksJob = scope.launch(Dispatchers.IO) {
             try {
                 bookDataRepository.getBookmarksForBook(bId).collect { list ->
                     stateFlow.update { it.copy(bookmarks = list) }
@@ -92,82 +164,78 @@ class ChapterNavigationManager(
             }
         }
 
+        // Load highlights & quotes
+        highlightsJob = scope.launch(Dispatchers.IO) {
+            try {
+                bookDataRepository.getHighlightsForBook(bId).collect { list ->
+                    stateFlow.update { it.copy(highlights = list) }
+                }
+            } catch (e: Exception) {
+                Log.e("ReaderNav", "loadBook: highlights flow failed", e)
+            }
+        }
+
         Log.d("ReaderNav", "loadBook: STEP 3 - restoring position")
-        // Restore position
-        val pos = bookDataRepository.getReadingPosition(bId, fmt).first()
-<<<<<<< HEAD
-        if (pos != null && pos.chapterIndex < book.chapters.size) {
+        if (initialTarget != null && initialTarget.chapterIndex in book.chapters.indices) {
             stateFlow.update {
                 it.copy(
-                    currentChapter = pos.chapterIndex,
-                    textOffset = pos.textOffset,
-                    scrollY = pos.scrollPosition,
-                    scrollOffset = pos.scrollOffset,
-                    pageCurrent = pos.pageIndex,
-=======
-        if (pos != null && pos.chapterIndex in book.chapters.indices) {
-            stateFlow.update {
-                it.copy(
-                    currentChapter = pos.chapterIndex,
-                    // Значения из базы могут быть «позади» текущей вёрстки,
-                    // поэтому приводим их к неотрицательным, дальше их уточнит
-                    // поиск страницы по смещению.
-                    textOffset = pos.textOffset.coerceAtLeast(0),
-                    scrollY = pos.scrollPosition.coerceAtLeast(0),
-                    scrollOffset = pos.scrollOffset.coerceAtLeast(0),
-                    pageCurrent = pos.pageIndex.coerceAtLeast(0),
->>>>>>> d24a20e (FoxyBook v1.9)
+                    currentChapter = initialTarget.chapterIndex,
+                    textOffset = initialTarget.textOffset.coerceAtLeast(0),
+                    scrollY = initialTarget.scrollPosition.coerceAtLeast(0),
+                    scrollOffset = 0,
+                    pageCurrent = initialTarget.pageIndex.coerceAtLeast(0),
                     positionRestored = true,
                     lastPositionRestoreTrigger = System.currentTimeMillis()
                 )
             }
-            Log.d("ReaderNav", "loadBook: STEP 4 - loading chapter ${pos.chapterIndex}")
-<<<<<<< HEAD
-            getBlocksSync(pos.chapterIndex, stateFlow.value, stateFlow)
-            // Если сохранённая глава пустая — переключаемся на первую непустую
-            val chBlocks = stateFlow.value.chapterBlocks[pos.chapterIndex]
-            if (chBlocks.isNullOrEmpty()) {
-=======
-            val blocks = getBlocksSync(pos.chapterIndex, stateFlow.value, stateFlow)
-            // Если сохранённая глава пустая — переключаемся на первую непустую
-            if (blocks.isNullOrEmpty()) {
->>>>>>> d24a20e (FoxyBook v1.9)
-                skipPastEmptyChapters(pos.chapterIndex, stateFlow)
+            val blocks = getBlocksSync(initialTarget.chapterIndex, stateFlow.value, stateFlow)
+            if (blocks.isEmpty()) {
+                skipPastEmptyChapters(initialTarget.chapterIndex, stateFlow)
             }
         } else {
-            stateFlow.update { it.copy(currentChapter = 0, positionRestored = true) }
-            Log.d("ReaderNav", "loadBook: STEP 4 - loading chapter 0")
-<<<<<<< HEAD
-            getBlocksSync(0, stateFlow.value, stateFlow)
-            skipPastEmptyChapters(0, stateFlow)
-=======
-            val blocks = getBlocksSync(0, stateFlow.value, stateFlow)
-            if (blocks.isNullOrEmpty()) {
-                skipPastEmptyChapters(0, stateFlow)
+            val pos = bookDataRepository.getReadingPosition(bId, fmt).first()
+            if (pos != null && pos.chapterIndex in book.chapters.indices) {
+                stateFlow.update {
+                    it.copy(
+                        currentChapter = pos.chapterIndex,
+                        textOffset = pos.textOffset.coerceAtLeast(0),
+                        scrollY = pos.scrollPosition.coerceAtLeast(0),
+                        scrollOffset = pos.scrollOffset.coerceAtLeast(0),
+                        pageCurrent = pos.pageIndex.coerceAtLeast(0),
+                        positionRestored = true,
+                        lastPositionRestoreTrigger = System.currentTimeMillis()
+                    )
+                }
+                Log.d("ReaderNav", "loadBook: STEP 4 - loading chapter ${pos.chapterIndex}")
+                val blocks = getBlocksSync(pos.chapterIndex, stateFlow.value, stateFlow)
+                if (blocks.isEmpty()) {
+                    skipPastEmptyChapters(pos.chapterIndex, stateFlow)
+                }
+            } else {
+                stateFlow.update {
+                    it.copy(
+                        currentChapter = 0,
+                        textOffset = 0,
+                        scrollY = 0,
+                        scrollOffset = 0,
+                        pageCurrent = 0,
+                        positionRestored = true,
+                        lastPositionRestoreTrigger = System.currentTimeMillis()
+                    )
+                }
+                Log.d("ReaderNav", "loadBook: STEP 4 - loading chapter 0")
+                val blocks = getBlocksSync(0, stateFlow.value, stateFlow)
+                if (blocks.isEmpty()) {
+                    skipPastEmptyChapters(0, stateFlow)
+                }
             }
->>>>>>> d24a20e (FoxyBook v1.9)
         }
 
         Log.d("ReaderNav", "loadBook: STEP 5 - setting isLoading=false")
         stateFlow.update { it.copy(isLoading = false) }
 
-<<<<<<< HEAD
-        // Preload all other chapters in background
-        scopeJob2?.cancel()
-        scopeJob2 = CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val totalChapters = book.chapters.size
-                val currentCh = stateFlow.value.currentChapter
-                for (i in 0 until totalChapters) {
-                    if (i == currentCh) continue
-                    getBlocksSync(i, stateFlow.value, stateFlow)
-                }
-=======
-        // Preload only adjacent chapters in background (current ± 2).
-        // Загрузка всех глав сразу тяжела для больших книг и powodет зависание
-        // при открытии; остальные главы подгружаются по мере листования.
-        scopeJob2?.cancel()
-        scopeJob2 = CoroutineScope(Dispatchers.IO).launch {
+        // Preload adjacent chapters in background (current ± 2)
+        preloadJob = scope.launch(Dispatchers.IO) {
             try {
                 val currentCh = stateFlow.value.currentChapter
                 val from = (currentCh - 2).coerceAtLeast(0)
@@ -175,12 +243,11 @@ class ChapterNavigationManager(
                 val jobs = mutableListOf<Job>()
                 for (i in from..to) {
                     if (i == currentCh) continue
-                    jobs.add(CoroutineScope(Dispatchers.IO).launch {
+                    jobs.add(launch {
                         getBlocksSync(i, stateFlow.value, stateFlow)
                     })
                 }
                 jobs.joinAll()
->>>>>>> d24a20e (FoxyBook v1.9)
             } catch (e: Exception) {
                 Log.e("ReaderNav", "loadBook: preload background failed", e)
             }
@@ -189,26 +256,10 @@ class ChapterNavigationManager(
         return stateFlow.value
     }
 
-<<<<<<< HEAD
-    fun goToChapter(index: Int, state: ReaderState, stateFlow: MutableStateFlow<ReaderState>): ReaderState {
-        val book = state.book ?: return state
-        if (index < 0 || index >= book.chapters.size) return state
-
-        stateFlow.update {
-            it.copy(
-                currentChapter = index,
-                scrollY = 0,
-                pageCurrent = 0,
-                textOffset = 0,
-                scrollOffset = 0
-=======
     fun goToChapter(index: Int, state: ReaderState, stateFlow: MutableStateFlow<ReaderState>, resetPosition: Boolean = true): ReaderState {
         val book = state.book ?: return state
         if (index < 0 || index >= book.chapters.size) return state
 
-        // При смене главы через BookSheet (resetPosition = true) сбрасываем
-        // главу-относительные поля в ноль. При свайпе (resetPosition = false)
-        // сохраняем текущую страницу — пейджер уже показывает правильную.
         stateFlow.update {
             it.copy(
                 currentChapter = index,
@@ -217,8 +268,9 @@ class ChapterNavigationManager(
                 textOffset = if (resetPosition) 0 else state.textOffset,
                 scrollOffset = if (resetPosition) 0 else state.scrollOffset,
                 lastPositionRestoreTrigger = if (resetPosition) System.currentTimeMillis() else state.lastPositionRestoreTrigger,
-                positionRestored = true
->>>>>>> d24a20e (FoxyBook v1.9)
+                positionRestored = true,
+                activeSelection = null,
+                activeHighlightForEdit = null
             )
         }
         return stateFlow.value
@@ -235,45 +287,43 @@ class ChapterNavigationManager(
         return if (prev >= 0) prev else -1
     }
 
-    fun skipPastEmptyChapters(startChapter: Int, stateFlow: MutableStateFlow<ReaderState>): Int {
+    /**
+     * Если стартовая глава пуста (FB2-секция-обёртка без текста, EPUB-страница
+     * только с обложкой и т.п.), переходит к ближайшей непустой главе.
+     *
+     * Раньше функция смотрела только в уже загруженные блоки, а при открытии
+     * книги загружена лишь одна глава — поэтому пропуска не происходило,
+     * и читалка «застревала» на пустой главе.
+     */
+    suspend fun skipPastEmptyChapters(startChapter: Int, stateFlow: MutableStateFlow<ReaderState>): Int {
         val book = stateFlow.value.book ?: return startChapter
-        var current = startChapter
-        while (current < book.chapters.size) {
-            val blocks = stateFlow.value.chapterBlocks[current]
-            if (blocks != null && blocks.isNotEmpty()) {
-                if (current != startChapter) {
-                    Log.d("ReaderNav", "Skipped empty chapter $startChapter, moving to chapter $current")
-                    stateFlow.update {
-                        it.copy(
-                            currentChapter = current,
-                            textOffset = 0, scrollY = 0, pageCurrent = 0, scrollOffset = 0,
-                            positionRestored = true,
-                            lastPositionRestoreTrigger = System.currentTimeMillis()
-                        )
-                    }
-                }
-                return current
-            }
-            current++
+        val target = findNearestNonEmptyChapter(startChapter, book.chapters.size) { index ->
+            getBlocksSync(index, stateFlow.value, stateFlow).isNotEmpty()
         }
-        return startChapter
+        if (target != startChapter && target >= 0) {
+            Log.d("ReaderNav", "Skipped empty chapter $startChapter, moving to chapter $target")
+            val movedBackward = target < startChapter
+            stateFlow.update {
+                it.copy(
+                    currentChapter = target,
+                    // Если вперёд непустых глав нет, встаём в конец предыдущей непустой главы.
+                    textOffset = if (movedBackward) Int.MAX_VALUE / 2 else 0,
+                    scrollY = 0, pageCurrent = 0, scrollOffset = 0,
+                    positionRestored = true,
+                    lastPositionRestoreTrigger = System.currentTimeMillis()
+                )
+            }
+        }
+        return if (target >= 0) target else startChapter
     }
 
-<<<<<<< HEAD
-    fun preloadChapter(index: Int, state: ReaderState, scope: CoroutineScope) {
-=======
     fun preloadChapter(index: Int, state: ReaderState, scope: CoroutineScope, stateFlow: MutableStateFlow<ReaderState>? = null) {
->>>>>>> d24a20e (FoxyBook v1.9)
         val book = state.book ?: return
         if (index < 0 || index >= book.chapters.size) return
         if (state.chapterBlocks.containsKey(index)) return
 
         scope.launch(Dispatchers.IO) {
-<<<<<<< HEAD
-            getBlocksSync(index, state, null)
-=======
             getBlocksSync(index, state, stateFlow)
->>>>>>> d24a20e (FoxyBook v1.9)
         }
     }
 
@@ -282,10 +332,10 @@ class ChapterNavigationManager(
         state: ReaderState,
         stateFlow: MutableStateFlow<ReaderState>?
     ): List<ContentBlock> {
-        val cached = state.chapterBlocks[chapterIndex]
+        val cached = stateFlow?.value?.chapterBlocks?.get(chapterIndex) ?: state.chapterBlocks[chapterIndex]
         if (cached != null) return cached
 
-        val book = state.book ?: return emptyList()
+        val book = stateFlow?.value?.book ?: state.book ?: return emptyList()
         val chapter = book.chapters.getOrNull(chapterIndex) ?: return emptyList()
 
         Log.d("ReaderNav", "START LOAD CHAPTER: $chapterIndex")
@@ -319,7 +369,11 @@ class ChapterNavigationManager(
     }
 
     fun cancelPendingJobs() {
-        scopeJob?.cancel()
-        scopeJob2?.cancel()
+        bookmarksJob?.cancel()
+        bookmarksJob = null
+        highlightsJob?.cancel()
+        highlightsJob = null
+        preloadJob?.cancel()
+        preloadJob = null
     }
 }

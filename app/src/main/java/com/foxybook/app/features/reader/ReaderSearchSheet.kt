@@ -1,5 +1,6 @@
 package com.foxybook.app.features.reader
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.foxybook.app.R
+import com.foxybook.app.ui.theme.FoxyTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,16 +65,16 @@ internal fun ReaderSearchSheet(
         onDismissRequest = { viewModel.onEvent(ReaderEvent.ToggleSearch) },
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
+        val foxy = FoxyTheme.colors
         Column(modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 500.dp).padding(bottom = 16.dp)) {
             TextField(
                 value = query,
                 onValueChange = { viewModel.onEvent(ReaderEvent.SearchQueryChanged(it)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 placeholder = {
-                    Text(stringResource(R.string.reader_search_by_book), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                    Text(stringResource(R.string.reader_search_by_book), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                 },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingIcon = {
@@ -85,8 +87,8 @@ internal fun ReaderSearchSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
+                    focusedContainerColor = foxy.cardBackground,
+                    unfocusedContainerColor = foxy.cardBackground,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     cursorColor = MaterialTheme.colorScheme.primary,
@@ -142,20 +144,25 @@ internal fun ReaderSearchSheet(
 
 @Composable
 internal fun SearchResultItem(result: SearchResult, isSelected: Boolean, onClick: () -> Unit) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface)
+    val foxy = FoxyTheme.colors
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) foxy.accentSoft else foxy.cardBackground,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else foxy.cardBorder
+        )
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(text = result.chapterTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (isSelected) {
                     Spacer(Modifier.weight(1f))
                     Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary) {
-                        Text("Текущий", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onPrimary)
+                        Text(stringResource(R.string.reader_search_current), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
             }
@@ -167,14 +174,14 @@ internal fun SearchResultItem(result: SearchResult, isSelected: Boolean, onClick
                 val ctxBefore = fullText.substring(0, start).takeLast(60)
                 if (start > 60) append("…")
                 append(ctxBefore)
-                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary, background = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f) else Color(0x40FFB74D)))
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, background = foxy.accentSoft))
                 append(fullText.substring(start, end))
                 pop()
                 val ctxAfter = fullText.substring(end).take(60)
                 append(ctxAfter)
                 if (end + 60 < fullText.length) append("…")
             }
-            Text(text = annotated, style = MaterialTheme.typography.bodySmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+            Text(text = annotated, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
         }
     }
 }

@@ -11,8 +11,13 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
+import com.foxybook.app.core.datastore.DataStoreManager
 import com.foxybook.app.core.network.OkHttpClientProvider
 import com.foxybook.app.di.appModule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileWriter
 import java.text.SimpleDateFormat
@@ -23,6 +28,7 @@ class FoxyBookApp : Application(), SingletonImageLoader.Factory {
 
     private val TAG = "FOXYBOOK_APP"
     private val CRASH_TAG = "FOXYBOOK_CRASH"
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -32,12 +38,36 @@ class FoxyBookApp : Application(), SingletonImageLoader.Factory {
         }
         Log.d(TAG, "Koin initialized")
 
+        syncCatalogsWithNetwork()
+
         // Форсированная инициализация Coil с кастомным OkHttp для загрузки обложек
         SingletonImageLoader.get(this)
         Log.d(TAG, "Coil ImageLoader initialized")
 
         // Crash handler — пишет stacktrace в файл и лог
         setupCrashHandler()
+    }
+
+    private fun syncCatalogsWithNetwork() {
+        appScope.launch {
+            runCatching {
+                val dataStore: DataStoreManager = org.koin.java.KoinJavaComponent.get(DataStoreManager::class.java)
+                val network: OkHttpClientProvider = org.koin.java.KoinJavaComponent.get(OkHttpClientProvider::class.java)
+                dataStore.ensureCatalogsInitialized()
+                launch {
+                    dataStore.opdsCatalogs.collect { catalogs ->
+                        network.updateCatalogCredentials(catalogs)
+                    }
+                }
+                launch {
+                    dataStore.activeCatalog.collect { catalog ->
+                        network.switchCatalog(catalog)
+                    }
+                }
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to sync OPDS catalogs with network layer", e)
+            }
+        }
     }
 
     private fun setupCrashHandler() {

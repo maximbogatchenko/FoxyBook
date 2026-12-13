@@ -8,6 +8,8 @@ build/
 *.apk
 *.aab
 /app/build/outputs/
+/app/release/
+*.dm
 
 captures/
 .externalNativeBuild/
@@ -15,19 +17,15 @@ captures/
 *.jks
 *.keystore
 
-<<<<<<< HEAD
-=======
-# Артефакты релиза (генерируются AGP, в git им не место)
-/app/release/
-*.dm
-
 # Kotlin 2.x build state
 .kotlin/
 
->>>>>>> d24a20e (FoxyBook v1.9)
 # macOS
 .DS_Store
+**/.DS_Store
 __MACOSX/
+._*
 
-# Claude Code worktrees and config
+# Agent / IDE scratch
 .claude/
+.kilo/

@@ -7,6 +7,7 @@ import com.foxybook.app.core.datastore.DataStoreManager
 import com.foxybook.app.core.reader.BookParser
 import com.foxybook.app.data.api.DelegatingFlibustaApi
 import com.foxybook.app.data.api.FlibustaApi
+import com.foxybook.app.data.api.OpdsDiscoveryService
 import com.foxybook.app.data.repository.BookRepositoryImpl
 import com.foxybook.app.data.storage.FileDownloader
 import com.foxybook.app.domain.repository.BookRepository
@@ -24,12 +25,14 @@ import com.foxybook.app.domain.usecases.SearchBySeriesUseCase
 import com.foxybook.app.features.author.AuthorBooksViewModel
 import com.foxybook.app.features.details.BookDetailsViewModel
 import com.foxybook.app.features.library.LibraryViewModel
+import com.foxybook.app.features.library.QuotesViewModel
 import com.foxybook.app.features.reader.ReaderViewModel
 import com.foxybook.app.features.newbooks.NewBooksViewModel
 import com.foxybook.app.features.search.SearchViewModel
 import com.foxybook.app.features.series.SeriesDetailsViewModel
 import com.foxybook.app.core.updater.UpdateChecker
 import com.foxybook.app.core.utils.ConnectivityObserver
+import com.foxybook.app.features.settings.OpdsCatalogsViewModel
 import com.foxybook.app.features.settings.SettingsViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
@@ -50,6 +53,7 @@ val appModule = module {
         val networkProvider: OkHttpClientProvider = get()
         DelegatingFlibustaApi(networkProvider)
     }
+    single { OpdsDiscoveryService(get<OkHttpClientProvider>()) }
 
     // ─── Storage ───
     single { FileDownloader(androidContext()) }
@@ -108,16 +112,27 @@ val appModule = module {
     }
 
     viewModel {
+        QuotesViewModel(
+            bookDataRepository = get()
+        )
+    }
+
+    viewModel {
         SettingsViewModel(
             application = get(),
             dataStoreManager = get(),
             updateChecker = get(),
-<<<<<<< HEAD
-            networkProvider = get()
-=======
             networkProvider = get(),
             bookDataRepository = get()
->>>>>>> d24a20e (FoxyBook v1.9)
+        )
+    }
+
+    viewModel {
+        OpdsCatalogsViewModel(
+            dataStoreManager = get(),
+            networkProvider = get(),
+            discoveryService = get(),
+            getBookInfoUseCase = get()
         )
     }
 

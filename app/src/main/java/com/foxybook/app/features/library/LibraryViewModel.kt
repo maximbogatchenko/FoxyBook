@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.foxybook.app.core.database.BookDataRepository
@@ -57,6 +58,7 @@ data class LibraryState(
     val sortSpec: LibrarySortSpec = LibrarySortSpec.DEFAULT,
     val isImporting: Boolean = false,
     val importError: String? = null,
+    val searchQuery: String = "",
 
     // Batch selection
     val selectedBookIds: Set<String> = emptySet(), // "id-format" keys
@@ -76,7 +78,8 @@ data class LibraryState(
                 allBooks.filter { cid in it.collectionIds }
             } ?: emptyList()
         }
-        return LibrarySorter.sort(filtered, sortSpec)
+        val queryFiltered = applySearchFilter(filtered)
+        return LibrarySorter.sort(queryFiltered, sortSpec)
     }
 
     /** Книги вкладки, разбитые на полки по статусу чтения. */
@@ -87,7 +90,17 @@ data class LibraryState(
     fun booksForCollection(collectionId: String?): List<LibraryBook> {
         val filtered = if (collectionId == null) allBooks
         else allBooks.filter { collectionId in it.collectionIds }
-        return LibrarySorter.sort(filtered, sortSpec)
+        return LibrarySorter.sort(applySearchFilter(filtered), sortSpec)
+    }
+
+    private fun applySearchFilter(books: List<LibraryBook>): List<LibraryBook> {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) return books
+        return books.filter { book ->
+            book.title.lowercase().contains(q) ||
+                book.author.lowercase().contains(q) ||
+                book.format.lowercase().contains(q)
+        }
     }
 
     fun groupsForCollection(collectionId: String?): List<BookGroup> =
@@ -116,6 +129,7 @@ sealed interface LibraryEvent {
     data object ToggleSortDirection : LibraryEvent
     data object ToggleGroupByStatus : LibraryEvent
     data class SetReadState(val bookId: Int, val format: String, val readState: String) : LibraryEvent
+    data class SearchQueryChanged(val query: String) : LibraryEvent
     data object DismissDialogs : LibraryEvent
 
     // Batch selection
@@ -273,6 +287,7 @@ class LibraryViewModel(
             is LibraryEvent.SetReadState -> viewModelScope.launch {
                 bookDataRepository.setBookReadState(event.bookId, event.format, event.readState)
             }
+            is LibraryEvent.SearchQueryChanged -> _state.update { it.copy(searchQuery = event.query) }
         }
     }
 
@@ -310,6 +325,10 @@ class LibraryViewModel(
         _state.update { it.copy(batchDeleteFromDevice = value) }
     }
 
+    companion object {
+        private val importCounter = AtomicInteger(0)
+    }
+
     fun importBook(uri: Uri, context: Context) {
         _state.update { it.copy(isImporting = true, importError = null) }
         viewModelScope.launch {
@@ -341,10 +360,18 @@ class LibraryViewModel(
                 val internalDir = File(context.filesDir, "imported_books")
                 if (!internalDir.exists()) internalDir.mkdirs()
 
+                val seq = importCounter.incrementAndGet() and 0xFFFF
+                val now = System.currentTimeMillis()
                 val finalFileName = if (fileName.contains(".")) fileName else "$fileName.$extension"
-                val destFile = File(internalDir, "${System.currentTimeMillis()}_$finalFileName")
+                val destFile = File(internalDir, "${now}_${seq}_$finalFileName")
 
-                context.contentResolver.openInputStream(uri)?.use { input ->
+                val inputStream = context.contentResolver.openInputStream(uri)
+                if (inputStream == null) {
+                    Log.e("LibraryVM", "Failed to open input stream for uri: $uri")
+                    _state.update { it.copy(isImporting = false, importError = "Не удалось прочитать файл") }
+                    return@launch
+                }
+                inputStream.use { input ->
                     destFile.outputStream().use { output ->
                         input.copyTo(output)
                     }
@@ -353,8 +380,9 @@ class LibraryViewModel(
                 val internalPath = destFile.absolutePath
                 Log.d("LibraryVM", "Book copied to internal storage: $internalPath")
 
-                // Генерируем bookId заранее, чтобы передать в парсер
-                val bookId = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+                // Генерируем уникальный положительный bookId (защита от коллизий при массовом импорте)
+                val rawId = ((now and 0x7FFFFFFFL) xor (seq.toLong() shl 16)).toInt() and Int.MAX_VALUE
+                val bookId = if (rawId == 0) 1 else rawId
                 val parsed = bookParser.parse(internalPath, extension, bookId)
                 if (parsed != null) {
                     val coverPath = bookParser.extractCover(internalPath, extension)
@@ -362,10 +390,10 @@ class LibraryViewModel(
                         id = bookId,
                         title = parsed.title,
                         author = parsed.author,
-                        format = parsed.format,
+                        format = parsed.format.lowercase(),
                         filePath = internalPath,
                         coverUrl = coverPath?.let { "file://$it" } ?: "",
-                        downloadDate = System.currentTimeMillis()
+                        downloadDate = now
                     )
                     bookDataRepository.addLibraryBook(book)
                     Log.d("LibraryVM", "Book imported successfully: ${parsed.title}")

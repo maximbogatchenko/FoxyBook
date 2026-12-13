@@ -46,3 +46,30 @@ internal fun findRestoreIndex(
 
     return inChapter.first().index
 }
+
+/**
+ * То же, что [findRestoreIndex], но для главы, про которую точно известно,
+ * что в ней нет ни одного элемента (пустая FB2-секция-обёртка, EPUB-страница
+ * только с SVG-обложкой и т.п.).
+ *
+ * Раньше в этом случае возвращалось -1, экран навсегда оставался в состоянии
+ * «восстановления»: листание не меняло текущую главу, следующие главы не
+ * подгружались, а позиция чтения не сохранялась. Теперь берём первый элемент
+ * следующей непустой главы, а если её нет — последний элемент предыдущей.
+ *
+ * @param chapterKnownEmpty true, если блоки главы уже загружены и пусты.
+ */
+internal fun findRestoreIndexOrNearest(
+    items: List<RestoreAnchor>,
+    chapterIndex: Int,
+    offset: Int,
+    savedIndexInChapter: Int,
+    chapterKnownEmpty: Boolean
+): Int {
+    val exact = findRestoreIndex(items, chapterIndex, offset, savedIndexInChapter)
+    if (exact >= 0 || !chapterKnownEmpty || items.isEmpty()) return exact
+
+    val forward = items.indexOfFirst { it.chapterIndex > chapterIndex }
+    if (forward >= 0) return forward
+    return items.indexOfLast { it.chapterIndex < chapterIndex }
+}

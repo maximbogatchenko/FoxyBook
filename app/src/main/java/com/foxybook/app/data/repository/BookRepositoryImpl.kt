@@ -38,6 +38,10 @@ class BookRepositoryImpl(
         return api.getNewBooksNextPage(url)
     }
 
+    override suspend fun browseCatalogFeed(url: String): NewBooksPage {
+        return api.browseCatalogFeed(url)
+    }
+
     override suspend fun searchBooks(query: String, limit: Int): SearchPage<Book> {
         return api.searchBooks(query, limit)
     }

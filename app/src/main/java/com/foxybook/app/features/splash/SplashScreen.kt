@@ -50,10 +50,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 // ─── Цветовая схема сплэша ───
-private val Orange = Color(0xFFFF8C42)
-private val OrangeLight = Color(0xFFFFA66B)
-private val OrangeDark = Color(0xFFE67A30)
-private val OrangeGlow = Color(0xFFFF8C42).copy(alpha = 0.15f)
+private val Orange = Color(0xFFFF9F5A)
+private val OrangeLight = Color(0xFFFFB580)
+private val OrangeDark = Color(0xFFE06D22)
+private val OrangeGlow = Color(0xFFFF9F5A).copy(alpha = 0.16f)
 
 private sealed class SplashUpdateState {
     data object Idle : SplashUpdateState()
@@ -147,7 +147,7 @@ fun SplashScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color(0xFF111114)),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(

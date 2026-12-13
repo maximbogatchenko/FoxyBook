@@ -1,18 +1,12 @@
 package com.foxybook.app.features.newbooks
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,506 +21,684 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.ViewList
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
-import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalConfiguration
 import com.foxybook.app.R
-import com.foxybook.app.ui.components.BookCover
-import com.foxybook.app.ui.components.PulsingBookLoader
 import com.foxybook.app.core.models.Book
-import com.foxybook.app.core.models.BookSource
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import com.foxybook.app.core.models.CatalogPresetType
+import com.foxybook.app.ui.components.BookCover
+import com.foxybook.app.ui.theme.FoxyTheme
 
 @Composable
 fun NewBooksScreen(
     viewModel: NewBooksViewModel,
-    onBookClick: (Book) -> Unit
+    onBookClick: (Book) -> Unit,
+    onSearchClick: () -> Unit = {},
+    onOpenAllBooks: () -> Unit = {},
+    onOpenCatalogSettings: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
-    val bookSource by viewModel.bookSource.collectAsState()
+    val catalogs by viewModel.catalogs.collectAsState()
+    val activeCatalog by viewModel.activeCatalog.collectAsState()
+    val navStack by viewModel.navStack.collectAsState()
+    val folders by viewModel.folders.collectAsState()
     val isGridMode by viewModel.isGridMode.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    // ── Scroll state for auto-hide header ──
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
-    val wasAtTop = remember { mutableStateOf(true) }
+    var showMenuSheet by remember { mutableStateOf(false) }
 
-    // Track first visible item offset for both list and grid
-    val firstVisibleIndex = if (isGridMode) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
-    val firstVisibleOffset = if (isGridMode) gridState.firstVisibleItemScrollOffset else listState.firstVisibleItemScrollOffset
-
-    val showHeader by remember {
-        derivedStateOf {
-            val idx = if (isGridMode) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
-            val offset = if (isGridMode) gridState.firstVisibleItemScrollOffset else listState.firstVisibleItemScrollOffset
-            val atTop = idx == 0 && offset == 0
-            if (atTop) true else wasAtTop.value
-        }
-    }
-    LaunchedEffect(firstVisibleIndex, firstVisibleOffset) {
-        val atTop = firstVisibleIndex == 0 && firstVisibleOffset == 0
-        wasAtTop.value = atTop
+    BackHandler(enabled = navStack.isNotEmpty()) {
+        viewModel.navigateUpFolder()
     }
 
-    val sourceEntries = remember {
-        listOf(
-            BookSource.FLIBUSTA to "Flibusta",
-            BookSource.COOLLIB to "CoolLib",
-            BookSource.FANTASY_WORLDS to "Fantasy"
-        )
-    }
+    val currentFolderTitle = navStack.lastOrNull()?.title
 
-    Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-        // ── Header (auto-hide in landscape) ──
-        AnimatedVisibility(
-            visible = showHeader || !isLandscape,
-            enter = expandVertically(tween(200)),
-            exit = shrinkVertically(tween(200))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+    ) {
+        // ── Верхняя шапка ──
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (navStack.isNotEmpty()) 8.dp else 20.dp,
+                    end = 20.dp,
+                    top = if (isLandscape) 8.dp else 14.dp,
+                    bottom = if (isLandscape) 4.dp else 10.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 4.dp, top = if (isLandscape) 6.dp else 16.dp, bottom = if (isLandscape) 2.dp else 12.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (isLandscape) {
-                            Text(
-                                stringResource(R.string.new_books_title) + " · " + stringResource(R.string.new_books_fresh_arrivals),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.new_books_title), style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Text(stringResource(R.string.new_books_fresh_arrivals), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        IconButton(onClick = { viewModel.toggleViewMode() }) {
-                            Icon(
-                                if (isGridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                                contentDescription = if (isGridMode) stringResource(R.string.new_books_list) else stringResource(R.string.new_books_grid)
-                            )
-                        }
-                    }
+            if (navStack.isNotEmpty()) {
+                IconButton(onClick = { viewModel.navigateUpFolder() }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
                 }
+                Spacer(Modifier.width(2.dp))
+            }
 
-                // ── Source Selector ──
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = if (isLandscape) 4.dp else 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = currentFolderTitle ?: stringResource(R.string.new_books_title),
+                    style = if (isLandscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (navStack.isNotEmpty()) {
+                        activeCatalog?.name ?: stringResource(R.string.new_books_subtitle)
+                    } else {
+                        stringResource(R.string.new_books_subtitle)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            HeaderActionCircleButton(
+                onClick = onSearchClick,
+                contentDescription = stringResource(R.string.cd_search),
+                icon = Icons.Default.Search
+            )
+            Spacer(Modifier.width(10.dp))
+            HeaderActionCircleButton(
+                onClick = { showMenuSheet = true },
+                contentDescription = stringResource(R.string.cd_filters),
+                icon = Icons.Default.Tune
+            )
+        }
+
+        // ── Переключатель OPDS-источников ──
+        CatalogSelectorRow(
+            catalogs = catalogs,
+            activeCatalog = activeCatalog,
+            onSelect = { viewModel.switchCatalog(it) },
+            compact = isLandscape,
+            modifier = Modifier.padding(top = 2.dp, bottom = if (isLandscape) 6.dp else 10.dp)
+        )
+
+        // ── Быстрые разделы для пользовательских OPDS ──
+        if (activeCatalog?.presetType == CatalogPresetType.GENERIC_OPDS && folders.isNotEmpty()) {
+            val hasBooks = (state as? NewBooksUiState.Success)?.books?.isNotEmpty() == true
+            if (hasBooks) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    sourceEntries.forEach { (source, label) ->
-                        val selected = bookSource == source
-                        FilterChip(
-                            selected = selected,
-                            onClick = { viewModel.switchSource(source) },
-                            label = {
-                                Text(label, style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    items(folders.take(15), key = { it.url }) { folder ->
+                        AssistChip(
+                            onClick = { viewModel.openFolder(folder) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Folder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             },
-                            modifier = Modifier.weight(1f),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
-                                selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                borderWidth = 0.5.dp,
-                                selectedBorderWidth = 1.dp,
-                                enabled = true,
-                                selected = selected
-                            )
+                            label = {
+                                Text(folder.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         )
                     }
                 }
             }
         }
 
-        // ── Content ──
-        val isRefreshing by viewModel.isRefreshing.collectAsState()
+        // ── Контент витрины ──
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refresh() },
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
             when (val s = state) {
-                is NewBooksUiState.Loading -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "newbooks_loading")
-                        val scale by infiniteTransition.animateFloat(
-                            initialValue = 0.85f, targetValue = 1.15f,
-                            animationSpec = infiniteRepeatable(tween(1200), repeatMode = RepeatMode.Reverse),
-                            label = "scale"
-                        )
-                        val dots by infiniteTransition.animateFloat(
-                            initialValue = 0f, targetValue = 4f,
-                            animationSpec = infiniteRepeatable(tween(1400), repeatMode = RepeatMode.Restart),
-                            label = "dots"
-                        )
-
-                        Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Default.Whatshot,
-                                contentDescription = null,
-                                modifier = Modifier.size(72.dp).scale(scale),
-                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            )
-                            Spacer(Modifier.height(24.dp))
-                            Text(
-                                text = stringResource(R.string.new_books_loading_title) + ".".repeat(dots.toInt().coerceIn(0, 4)),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                }
-
-                is NewBooksUiState.Empty -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.NewReleases, null, modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(stringResource(R.string.new_books_empty), style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                is NewBooksUiState.Error -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Error, null, modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(stringResource(R.string.reader_error), style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.error)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(s.message, style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(16.dp))
-                            OutlinedButton(onClick = { viewModel.refresh() }) { Text(stringResource(R.string.retry)) }
-                        }
-                    }
-                }
-
+                is NewBooksUiState.Loading -> CatalogStateLoading()
+                is NewBooksUiState.Empty -> CatalogStateEmpty()
+                is NewBooksUiState.Error -> CatalogStateError(s.message) { viewModel.refresh() }
+                is NewBooksUiState.NoCatalogs -> CatalogStateNoCatalogs(onOpenCatalogSettings)
                 is NewBooksUiState.Success -> {
-                    val isLoadingMore by viewModel.isLoadingMore.collectAsState()
-                    if (isGridMode) {
-                        NewBooksGrid(
-                            books = s.books,
-                            onBookClick = onBookClick,
-                            loadMore = { viewModel.loadMore() },
-                            isLoadingMore = isLoadingMore,
-                            canLoadMore = { viewModel.canLoadMore() },
-                            gridState = gridState,
-                            isLandscape = isLandscape
+                    if (s.books.isEmpty() && s.folders.isNotEmpty()) {
+                        OpdsFolderList(
+                            folders = s.folders,
+                            onFolderClick = { viewModel.openFolder(it) }
                         )
-                    } else {
+                    } else if (navStack.isNotEmpty()) {
+                        // Внутри выбранной папки OPDS показываем её книги напрямую
+                        val isLoadingMore by viewModel.isLoadingMore.collectAsState()
                         NewBooksList(
                             books = s.books,
                             onBookClick = onBookClick,
                             loadMore = { viewModel.loadMore() },
                             isLoadingMore = isLoadingMore,
-                            canLoadMore = { viewModel.canLoadMore() },
-                            listState = listState
+                            canLoadMore = { viewModel.canLoadMore() }
+                        )
+                    } else {
+                        NewBooksShowcase(
+                            books = s.books,
+                            isLandscape = isLandscape,
+                            onBookClick = onBookClick,
+                            onOpenAllBooks = onOpenAllBooks,
+                            onSearchClick = onSearchClick
                         )
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun LoadingFooter(isLoadingMore: Boolean) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        AnimatedVisibility(
-            visible = isLoadingMore,
-            enter = fadeIn(animationSpec = tween(400)),
-            exit = fadeOut(animationSpec = tween(300))
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val infiniteTransition = rememberInfiniteTransition(label = "loading_more")
-                val rotation by infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1200, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "rotation"
-                )
-
-                Box(
-                    modifier = Modifier.size(48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Внешний круг
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .alpha(0.3f),
-                        strokeWidth = 3.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    // Внутренний вращающийся индикатор
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        strokeWidth = 3.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    text = stringResource(R.string.new_books_loading_more),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
+    if (showMenuSheet) {
+        CatalogMenuBottomSheet(
+            isGridMode = isGridMode,
+            folders = folders,
+            isInsideFolder = navStack.isNotEmpty(),
+            onDismiss = { showMenuSheet = false },
+            onSetGridMode = { viewModel.setGridMode(it) },
+            onOpenCatalogSettings = onOpenCatalogSettings,
+            onRefresh = { viewModel.refresh() },
+            onOpenFolder = { viewModel.openFolder(it) },
+            onBackToRoot = { viewModel.resetToRootFolder() }
+        )
     }
 }
 
 @Composable
-private fun NewBooksList(
+private fun NewBooksShowcase(
     books: List<Book>,
+    isLandscape: Boolean,
     onBookClick: (Book) -> Unit,
-    loadMore: () -> Unit,
-    isLoadingMore: Boolean,
-    canLoadMore: () -> Boolean,
-    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
+    onOpenAllBooks: () -> Unit,
+    onSearchClick: () -> Unit
 ) {
-    val nearEnd by remember {
-        derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
-            last.index >= listState.layoutInfo.totalItemsCount - 6
-        }
+    // Отбираем 3–4 лучшие новинки (приоритетно с обложкой) для hero-карусели
+    val heroBooks = remember(books) {
+        val withCovers = books.filter { it.coverUrl.isNotBlank() }
+        val picked = if (withCovers.isNotEmpty()) withCovers.take(4) else books.take(4)
+        picked
     }
-    LaunchedEffect(Unit) {
-        snapshotFlow { nearEnd }
-            .distinctUntilChanged()
-            .filter { it && canLoadMore() }
-            .collect { loadMore() }
+    val heroIds = remember(heroBooks) { heroBooks.map { it.id }.toSet() }
+    val popularBooks = remember(books, heroIds) {
+        val remaining = books.filterNot { it.id in heroIds }
+        if (remaining.size >= 3) remaining.take(12) else books.take(12)
     }
 
     LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        items(books, key = { "nb_${it.id}" }) { book ->
-            NewBookCard(book = book, onClick = { onBookClick(book) })
+        // 1. Hero-карусель «Хит недели»
+        if (heroBooks.isNotEmpty()) {
+            item(key = "hero_carousel") {
+                HeroBookCarousel(
+                    books = heroBooks,
+                    isLandscape = isLandscape,
+                    onBookClick = onBookClick
+                )
+            }
         }
-        item(key = "loading_footer") {
-            LoadingFooter(isLoadingMore)
-        }
-        item(key = "bottom_spacer") { Spacer(Modifier.height(8.dp)) }
-    }
-}
 
-@Composable
-private fun NewBooksGrid(
-    books: List<Book>,
-    onBookClick: (Book) -> Unit,
-    loadMore: () -> Unit,
-    isLoadingMore: Boolean,
-    canLoadMore: () -> Boolean,
-    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
-    isLandscape: Boolean = false
-) {
-    val nearEnd by remember {
-        derivedStateOf {
-            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
-            last.index >= gridState.layoutInfo.totalItemsCount - 9
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { nearEnd }
-            .distinctUntilChanged()
-            .filter { it && canLoadMore() }
-            .collect { loadMore() }
-    }
+        // 2. Горизонтальная секция «Популярное» + ссылка «Все книги ->»
+        if (popularBooks.isNotEmpty()) {
+            item(key = "popular_section") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.new_books_popular_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenAllBooks)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.new_books_all_books_btn),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
 
-    val columns = if (isLandscape) GridCells.Fixed(5) else GridCells.Fixed(3)
+                    Spacer(Modifier.height(12.dp))
 
-    LazyVerticalGrid(
-        columns = columns,
-        state = gridState,
-        contentPadding = PaddingValues(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        gridItems(books, key = { "ng_${it.id}" }) { book ->
-            NewBookGridCard(book = book, onClick = { onBookClick(book) }, isLandscape = isLandscape)
-        }
-        item(key = "loading_footer") {
-            LoadingFooter(isLoadingMore)
-        }
-        item(key = "bottom_spacer") { Spacer(Modifier.height(8.dp)) }
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════
-//  List Card — оптимизирован для плавного скролла
-// ═══════════════════════════════════════════════════════════════
-
-@Composable
-private fun NewBookCard(book: Book, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
-            // Cover — фиксированный размер, без лишних обёрток
-            BookCover(
-                coverUrl = book.coverUrl,
-                title = book.title,
-                author = book.author,
-                contentDescription = book.title,
-                width = 72.dp,
-                height = 100.dp
-            )
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(book.title, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(book.author, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                if (book.genres.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(book.genres.take(2).joinToString(" · ") { if (it.length > 20) it.take(18) + "…" else it },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.primary, fontSize = 12.sp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(popularBooks, key = { "pop_${it.id}" }) { book ->
+                            PopularBookItemCard(
+                                book = book,
+                                onClick = { onBookClick(book) }
+                            )
+                        }
+                    }
                 }
-                if (book.description.isNotBlank()) {
+            }
+        }
+
+        // 3. Промо-баннер «Открывайте больше»
+        item(key = "discover_banner") {
+            DiscoverMoreBanner(
+                onClick = onSearchClick,
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroBookCarousel(
+    books: List<Book>,
+    isLandscape: Boolean,
+    onBookClick: (Book) -> Unit
+) {
+    val pagerState = rememberPagerState(pageCount = { books.size })
+    val foxy = FoxyTheme.colors
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, foxy.cardBorder),
+        color = foxy.cardBackground
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            foxy.heroGradientStart,
+                            foxy.heroGradientMid,
+                            foxy.heroGradientEnd
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(900f, 450f)
+                    )
+                )
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth()
+                ) { pageIndex ->
+                    val book = books[pageIndex]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onBookClick(book) }
+                            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.new_books_hero_badge),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Text(
+                                text = book.title,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 20.sp,
+                                    lineHeight = 25.sp
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(Modifier.height(4.dp))
+
+                            Text(
+                                text = book.author,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            if (book.genres.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = book.genres.take(2).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+
+                            Button(
+                                onClick = { onBookClick(book) },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                modifier = Modifier.height(38.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.new_books_read_btn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.width(14.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .shadow(10.dp, RoundedCornerShape(14.dp), clip = false)
+                        ) {
+                            BookCover(
+                                coverUrl = book.coverUrl,
+                                title = book.title,
+                                author = book.author,
+                                contentDescription = book.title,
+                                width = if (isLandscape) 96.dp else 108.dp,
+                                height = if (isLandscape) 140.dp else 156.dp
+                            )
+                        }
+                    }
+                }
+
+                // Индикатор страниц карусели
+                if (books.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(books.size) { index ->
+                            val isSelected = pagerState.currentPage == index
+                            val dotWidth by animateDpAsState(
+                                targetValue = if (isSelected) 16.dp else 6.dp,
+                                animationSpec = tween(220),
+                                label = "hero_dot"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 3.dp)
+                                    .height(6.dp)
+                                    .width(dotWidth)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    )
+                            )
+                        }
+                    }
+                } else {
                     Spacer(Modifier.height(8.dp))
-                    Text(book.description.take(120),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            fontSize = 12.sp, lineHeight = 16.sp),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
     }
 }
 
-// ═══════════════════════════════════════════════════════════════
-//  Grid Card
-// ═══════════════════════════════════════════════════════════════
-
 @Composable
-private fun NewBookGridCard(book: Book, onClick: () -> Unit, isLandscape: Boolean = false) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+private fun PopularBookItemCard(
+    book: Book,
+    onClick: () -> Unit
+) {
+    val foxy = FoxyTheme.colors
+    val metaLabel = remember(book) {
+        book.genres.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: book.formats.firstOrNull()?.takeIf { it.isNotBlank() }?.uppercase()
+            ?: book.downloadLinks.keys.firstOrNull()?.takeIf { it.isNotBlank() }?.uppercase()
+    }
+
+    Column(
+        modifier = Modifier
+            .width(114.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = foxy.cardBackground,
+            border = BorderStroke(1.dp, foxy.cardBorder)
+        ) {
             BookCover(
                 coverUrl = book.coverUrl,
                 title = book.title,
                 author = book.author,
                 contentDescription = book.title,
-                width = if (isLandscape) 100.dp else 140.dp,
-                height = if (isLandscape) 140.dp else 180.dp
+                width = 114.dp,
+                height = 162.dp
             )
-            Column(Modifier.padding(start = if (isLandscape) 6.dp else 10.dp, end = if (isLandscape) 6.dp else 10.dp, top = if (isLandscape) 4.dp else 8.dp, bottom = if (isLandscape) 6.dp else 10.dp)) {
-                Text(book.title, style = if (isLandscape) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold, maxLines = if (isLandscape) 1 else 2, overflow = TextOverflow.Ellipsis)
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            text = book.title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp
+            ),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        Text(
+            text = book.author,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (!metaLabel.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = metaLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverMoreBanner(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val foxy = FoxyTheme.colors
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        color = foxy.cardBackground
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(foxy.bannerGradientStart, foxy.bannerGradientEnd)
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(foxy.accentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WorkspacePremium,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.new_books_discover_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(Modifier.height(2.dp))
-                Text(book.author, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                if (book.genres.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(book.genres.first(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Text(
+                    text = stringResource(R.string.new_books_discover_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.width(10.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }

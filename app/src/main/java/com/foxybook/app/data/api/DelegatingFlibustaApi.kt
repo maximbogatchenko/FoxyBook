@@ -4,6 +4,7 @@ import com.foxybook.app.core.models.Author
 import com.foxybook.app.core.models.Book
 import com.foxybook.app.core.models.BookFormat
 import com.foxybook.app.core.models.BookInfo
+import com.foxybook.app.core.models.CatalogPresetType
 import com.foxybook.app.core.models.NewBooksPage
 import com.foxybook.app.core.models.SearchPage
 import com.foxybook.app.core.models.Series
@@ -16,16 +17,19 @@ class DelegatingFlibustaApi(
 
     private val flibustaImpl = FlibustaApiOpdsImpl(networkProvider)
     private val fantasyWorldsImpl = FantasyWorldsApiOpdsImpl(networkProvider)
+    private val genericOpdsImpl = GenericOpdsApiImpl(networkProvider)
 
     private val delegate: FlibustaApi
-        get() = when (networkProvider.activeSource) {
-            com.foxybook.app.core.models.BookSource.FANTASY_WORLDS -> fantasyWorldsImpl
-            else -> flibustaImpl
+        get() = when (networkProvider.activeCatalog?.presetType) {
+            CatalogPresetType.FLIBUSTA_ENGINE -> flibustaImpl
+            CatalogPresetType.FANTASY_WORLDS -> fantasyWorldsImpl
+            CatalogPresetType.GENERIC_OPDS, null -> genericOpdsImpl
         }
 
     override suspend fun getNewBooks(limit: Int): List<Book> = delegate.getNewBooks(limit)
     override suspend fun getNewBooksFirstPage(): NewBooksPage = delegate.getNewBooksFirstPage()
     override suspend fun getNewBooksNextPage(url: String): NewBooksPage = delegate.getNewBooksNextPage(url)
+    override suspend fun browseCatalogFeed(url: String): NewBooksPage = delegate.browseCatalogFeed(url)
     override suspend fun searchBooks(query: String, limit: Int): SearchPage<Book> = delegate.searchBooks(query, limit)
     override suspend fun searchBooksNextPage(url: String, limit: Int): SearchPage<Book> = delegate.searchBooksNextPage(url, limit)
     override suspend fun searchByAuthor(query: String, limit: Int): SearchPage<Author> = delegate.searchByAuthor(query, limit)

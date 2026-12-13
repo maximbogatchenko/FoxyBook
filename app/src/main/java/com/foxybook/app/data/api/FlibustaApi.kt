@@ -16,6 +16,8 @@ interface FlibustaApi {
 
     suspend fun getNewBooksNextPage(url: String): NewBooksPage
 
+    suspend fun browseCatalogFeed(url: String): NewBooksPage = getNewBooksNextPage(url)
+
     suspend fun searchBooks(
         query: String,
         limit: Int = 50

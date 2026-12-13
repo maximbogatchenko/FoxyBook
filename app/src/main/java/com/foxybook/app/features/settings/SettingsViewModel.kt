@@ -10,7 +10,8 @@ import androidx.lifecycle.viewModelScope
 import com.foxybook.app.R
 import com.foxybook.app.core.database.BookDataRepository
 import com.foxybook.app.core.datastore.DataStoreManager
-import com.foxybook.app.core.models.BookSource
+import com.foxybook.app.core.models.OpdsCatalog
+import com.foxybook.app.core.models.ReaderSettings
 import com.foxybook.app.core.models.StartScreen
 import com.foxybook.app.core.network.OkHttpClientProvider
 import com.foxybook.app.core.updater.UpdateChecker
@@ -42,9 +43,11 @@ data class SettingsState(
     val currentVersion: String = "",
     val updateState: UpdateState = UpdateState.Idle,
     val downloadProgress: Float = 0f,
-    val bookSource: BookSource = BookSource.FLIBUSTA,
+    val activeCatalog: OpdsCatalog? = null,
+    val catalogsCount: Int = 0,
     val language: String = "ru",
-    val startScreen: String = StartScreen.NEW_BOOKS
+    val startScreen: String = StartScreen.NEW_BOOKS,
+    val readerSettings: ReaderSettings = ReaderSettings()
 )
 
 class SettingsViewModel(
@@ -76,8 +79,13 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            dataStoreManager.bookSource.collect { source ->
-                _state.update { it.copy(bookSource = source) }
+            dataStoreManager.activeCatalog.collect { catalog ->
+                _state.update { it.copy(activeCatalog = catalog) }
+            }
+        }
+        viewModelScope.launch {
+            dataStoreManager.opdsCatalogs.collect { list ->
+                _state.update { it.copy(catalogsCount = list.size) }
             }
         }
         viewModelScope.launch {
@@ -90,13 +98,10 @@ class SettingsViewModel(
                 _state.update { it.copy(startScreen = screen) }
             }
         }
-    }
-
-    fun setBookSource(source: BookSource) {
         viewModelScope.launch {
-            com.foxybook.app.core.models.BookCache.clear()
-            networkProvider.switchSource(source)
-            dataStoreManager.setBookSource(source)
+            dataStoreManager.readerSettings.collect { rs ->
+                _state.update { it.copy(readerSettings = rs) }
+            }
         }
     }
 
@@ -180,6 +185,14 @@ class SettingsViewModel(
     fun setStartScreen(route: String) {
         viewModelScope.launch {
             dataStoreManager.setStartScreen(route)
+        }
+    }
+
+    fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) {
+        val updated = transform(_state.value.readerSettings)
+        _state.update { it.copy(readerSettings = updated) }
+        viewModelScope.launch {
+            dataStoreManager.saveReaderSettings(updated)
         }
     }
 

@@ -6,7 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.foxybook.app.core.datastore.DataStoreManager
 import com.foxybook.app.core.models.Author
 import com.foxybook.app.core.models.Book
-import com.foxybook.app.core.models.BookSource
+import com.foxybook.app.core.models.BookCache
+import com.foxybook.app.core.models.OpdsCatalog
 import com.foxybook.app.core.models.SearchPage
 import com.foxybook.app.core.models.SearchTab
 import com.foxybook.app.core.models.Series
@@ -44,12 +45,15 @@ data class SearchState(
     val isLoadingMore: Boolean = false,
     val isRefreshing: Boolean = false,
     val error: String? = null,
-    val bookSource: BookSource = BookSource.FLIBUSTA,
+    val catalogs: List<OpdsCatalog> = emptyList(),
+    val activeCatalog: OpdsCatalog? = null,
     /** История запросов, новые сверху. */
     val searchHistory: List<String> = emptyList()
 ) {
     val hasQuery: Boolean get() = query.isNotBlank()
-    val isEmpty: Boolean get() = isSearching.not() && hasQuery &&
+    val hasNoCatalogs: Boolean get() = catalogs.isEmpty() && activeCatalog == null
+    val searchUnsupported: Boolean get() = activeCatalog != null && !activeCatalog.supportsBookSearch
+    val isEmpty: Boolean get() = isSearching.not() && hasQuery && !searchUnsupported && !hasNoCatalogs &&
         books.isEmpty() && authors.isEmpty() && series.isEmpty() && genreBooks.isEmpty() &&
         !isSearchingAuthors && !isSearchingSeries && !isSearchingGenres
 }
@@ -59,7 +63,7 @@ sealed interface SearchEvent {
     data object SearchRequested : SearchEvent
     data class TabSelected(val tab: SearchTab) : SearchEvent
     data class LoadMore(val tab: SearchTab) : SearchEvent
-    data class SourceChanged(val source: BookSource) : SearchEvent
+    data class CatalogChanged(val catalog: OpdsCatalog) : SearchEvent
 
     /** Повторный запрос из истории: подставляем в поле и сразу ищем. */
     data class HistorySelected(val query: String) : SearchEvent
@@ -104,8 +108,8 @@ class SearchViewModel(
         }
     }
 
-    private fun loadSearchCache(query: String, source: BookSource): SearchCacheEntry? {
-        val key = "${query.lowercase().trim()}|${source.name}"
+    private fun loadSearchCache(query: String, catalogId: String): SearchCacheEntry? {
+        val key = "${query.lowercase().trim()}|$catalogId"
         return try {
             if (!cacheFile.exists()) return null
             @Suppress("UNCHECKED_CAST")
@@ -143,8 +147,8 @@ class SearchViewModel(
         }
     }
 
-    private fun saveSearchCache(query: String, source: BookSource, entry: SearchCacheEntry) {
-        val key = "${query.lowercase().trim()}|${source.name}"
+    private fun saveSearchCache(query: String, catalogId: String, entry: SearchCacheEntry) {
+        val key = "${query.lowercase().trim()}|$catalogId"
         try {
             cacheFile.parentFile?.mkdirs()
             val map = if (cacheFile.exists()) {
@@ -160,10 +164,20 @@ class SearchViewModel(
 
     init {
         viewModelScope.launch {
-            dataStoreManager.bookSource.collect { source ->
-                if (source != _state.value.bookSource) {
-                    _state.update { it.copy(bookSource = source) }
-                    networkProvider.switchSource(source)
+            dataStoreManager.ensureCatalogsInitialized()
+        }
+        viewModelScope.launch {
+            dataStoreManager.opdsCatalogs.collect { list ->
+                _state.update { it.copy(catalogs = list) }
+                networkProvider.updateCatalogCredentials(list)
+            }
+        }
+        viewModelScope.launch {
+            dataStoreManager.activeCatalog.collect { catalog ->
+                if (catalog != _state.value.activeCatalog) {
+                    val safeTab = sanitizeTab(_state.value.selectedTab, catalog)
+                    _state.update { it.copy(activeCatalog = catalog, selectedTab = safeTab) }
+                    networkProvider.switchCatalog(catalog)
                     resetPagination()
                     if (_state.value.query.isNotBlank()) performSearch()
                 }
@@ -173,6 +187,16 @@ class SearchViewModel(
             dataStoreManager.searchHistory.collect { history ->
                 _state.update { it.copy(searchHistory = history) }
             }
+        }
+    }
+
+    private fun sanitizeTab(tab: SearchTab, catalog: OpdsCatalog?): SearchTab {
+        if (catalog == null) return SearchTab.ALL
+        return when (tab) {
+            SearchTab.AUTHORS if !catalog.supportsAuthorsSearch -> SearchTab.ALL
+            SearchTab.SERIES if !catalog.supportsSeriesSearch -> SearchTab.ALL
+            SearchTab.GENRES if !catalog.supportsGenresSearch -> SearchTab.ALL
+            else -> tab
         }
     }
 
@@ -196,15 +220,11 @@ class SearchViewModel(
             is SearchEvent.QueryChanged -> onQueryChanged(event.query)
             is SearchEvent.SearchRequested -> {
                 _state.update { it.copy(isRefreshing = true) }
-<<<<<<< HEAD
-                performSearch()
-=======
                 performSearch(recordHistory = true)
->>>>>>> d24a20e (FoxyBook v1.9)
             }
             is SearchEvent.TabSelected -> _state.update { it.copy(selectedTab = event.tab) }
             is SearchEvent.LoadMore -> loadMore(event.tab)
-            is SearchEvent.SourceChanged -> switchSource(event.source)
+            is SearchEvent.CatalogChanged -> switchCatalog(event.catalog)
             is SearchEvent.HistorySelected -> {
                 _state.update { it.copy(query = event.query) }
                 performSearch(recordHistory = true)
@@ -215,22 +235,29 @@ class SearchViewModel(
         }
     }
 
-    private fun switchSource(source: BookSource) {
+    private fun switchCatalog(catalog: OpdsCatalog) {
         viewModelScope.launch {
-            com.foxybook.app.core.models.BookCache.clear()
-            _state.update { it.copy(
-                bookSource = source,
-                books = emptyList(),
-                authors = emptyList(),
-                series = emptyList(),
-                genreBooks = emptyList(),
-                isSearchingAuthors = false,
-                isSearchingSeries = false,
-                isSearchingGenres = false
-            ) }
+            BookCache.clear()
+            val safeTab = sanitizeTab(_state.value.selectedTab, catalog)
+            _state.update {
+                it.copy(
+                    activeCatalog = catalog,
+                    selectedTab = safeTab,
+                    books = emptyList(),
+                    authors = emptyList(),
+                    series = emptyList(),
+                    genreBooks = emptyList(),
+                    isSearching = false,
+                    isSearchingAuthors = false,
+                    isSearchingSeries = false,
+                    isSearchingGenres = false,
+                    error = null
+                )
+            }
             genreNextUrl = null
             genreExhausted = false
-            networkProvider.switchSource(source)
+            networkProvider.switchCatalog(catalog)
+            dataStoreManager.setActiveCatalog(catalog.id)
             resetPagination()
             val q = _state.value.query
             if (q.isNotBlank()) performSearch()
@@ -245,7 +272,12 @@ class SearchViewModel(
             // Сбрасываем результаты, но сохраняем историю и источник —
             // иначе очистка поля стирала бы её, и блок исчезал из UI.
             _state.update {
-                SearchState(searchHistory = it.searchHistory, bookSource = it.bookSource)
+                SearchState(
+                    searchHistory = it.searchHistory,
+                    catalogs = it.catalogs,
+                    activeCatalog = it.activeCatalog,
+                    selectedTab = it.selectedTab
+                )
             }
             return
         }
@@ -272,16 +304,45 @@ class SearchViewModel(
         resetPagination()
 
         searchJob = viewModelScope.launch {
+            val catalog = _state.value.activeCatalog
+            if (catalog == null) {
+                _state.update {
+                    it.copy(
+                        isSearching = false,
+                        isSearchingAuthors = false,
+                        isSearchingSeries = false,
+                        isSearchingGenres = false,
+                        isRefreshing = false
+                    )
+                }
+                return@launch
+            }
+            if (!catalog.supportsBookSearch) {
+                _state.update {
+                    it.copy(
+                        isSearching = false,
+                        isSearchingAuthors = false,
+                        isSearchingSeries = false,
+                        isSearchingGenres = false,
+                        isRefreshing = false,
+                        books = emptyList(),
+                        authors = emptyList(),
+                        series = emptyList(),
+                        genreBooks = emptyList()
+                    )
+                }
+                return@launch
+            }
+
             // Try cache first
-            val source = _state.value.bookSource
-            val cached = loadSearchCache(query, source)
+            val cached = loadSearchCache(query, catalog.id)
             val hasCache = cached != null
 
             _state.update { it.copy(
                 isSearching = !hasCache,
-                isSearchingAuthors = !hasCache,
-                isSearchingSeries = !hasCache,
-                isSearchingGenres = !hasCache,
+                isSearchingAuthors = !hasCache && catalog.supportsAuthorsSearch,
+                isSearchingSeries = !hasCache && catalog.supportsSeriesSearch,
+                isSearchingGenres = !hasCache && catalog.supportsGenresSearch,
                 error = null,
                 books = cached?.books ?: emptyList(),
                 authors = cached?.authors ?: emptyList(),
@@ -294,6 +355,7 @@ class SearchViewModel(
                 try {
                     val bookPage = searchBooksUseCase(query, limit = SEARCH_PAGE_LIMIT)
                     booksNextUrl = bookPage.nextPageUrl
+                    bookPage.items.forEach { BookCache.put(it) }
                     _state.update { it.copy(books = bookPage.items, isSearching = false, isRefreshing = false) }
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
@@ -301,8 +363,9 @@ class SearchViewModel(
                 }
             }
 
-            // Authors — fast
+            // Authors — fast (only if catalog supports it)
             val authorsDeferred = async {
+                if (!catalog.supportsAuthorsSearch) return@async
                 try {
                     val authorPage = searchByAuthorUseCase(query, limit = SEARCH_PAGE_LIMIT)
                     authorsNextUrl = authorPage.nextPageUrl
@@ -313,8 +376,9 @@ class SearchViewModel(
                 }
             }
 
-            // Series — slow, background
+            // Series — slow, background (only if catalog supports it)
             val seriesDeferred = async {
+                if (!catalog.supportsSeriesSearch) return@async
                 try {
                     val seriesPage = searchBySeriesUseCase(query, limit = SEARCH_PAGE_LIMIT)
                     seriesNextUrl = seriesPage.nextPageUrl
@@ -325,11 +389,13 @@ class SearchViewModel(
                 }
             }
 
-            // Genres — background
+            // Genres — background (only if catalog supports it)
             val genreDeferred = async {
+                if (!catalog.supportsGenresSearch) return@async
                 try {
                     val genrePage = searchByGenreUseCase(query, limit = SEARCH_PAGE_LIMIT)
                     genreNextUrl = genrePage.nextPageUrl
+                    genrePage.items.forEach { BookCache.put(it) }
                     android.util.Log.d("SearchGenre", "first page: ${genrePage.items.size} items, nextUrl=${genrePage.nextPageUrl}")
                     _state.update { it.copy(genreBooks = genrePage.items, isSearchingGenres = false) }
                 } catch (e: Exception) {
@@ -353,7 +419,7 @@ class SearchViewModel(
             if (s.error == null) {
                 val anyResults = s.books.isNotEmpty() || s.authors.isNotEmpty() || s.series.isNotEmpty() || s.genreBooks.isNotEmpty()
                 if (anyResults) {
-                    saveSearchCache(query, source, SearchCacheEntry(
+                    saveSearchCache(query, catalog.id, SearchCacheEntry(
                         books = s.books,
                         authors = s.authors,
                         series = s.series,
@@ -487,10 +553,6 @@ class SearchViewModel(
     }
 
     companion object {
-<<<<<<< HEAD
-        /** Задержка debounce перед поиском (мс) */
-        const val SEARCH_DEBOUNCE_MS = 250L
-=======
         /**
          * Задержка debounce перед поиском (мс). Запрос на каждый введённый
          * символ перезапускал четыре параллельных поиска, поэтому ждём чуть
@@ -500,7 +562,6 @@ class SearchViewModel(
         const val SEARCH_DEBOUNCE_MS = 350L
         /** Сколько живёт кеш поиска (мс) */
         const val SEARCH_CACHE_TTL_MS = 15L * 60L * 1000L
->>>>>>> d24a20e (FoxyBook v1.9)
         /** Количество элементов на страницу поиска */
         const val SEARCH_PAGE_LIMIT = 15
         /** Сколько пустых страниц жанров пропускать перед остановкой */

@@ -40,4 +40,8 @@ class GetBookInfoUseCase(private val repository: BookRepository) {
     fun invalidate(id: Int) {
         synchronized(cache) { cache.remove(id) }
     }
+
+    fun clear() {
+        synchronized(cache) { cache.clear() }
+    }
 }

@@ -26,25 +26,18 @@ val localProps = run {
 android {
     namespace = "com.foxybook.app"
     compileSdk = 36
-    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.foxybook.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.7"
+        versionCode = 12
+        versionName = "2.0"
 
-        // ABI splits: only ARM devices (covers 99%+ of Android)
+        // ARM для реальных устройств + x86_64 для эмуляторов.
+        // В AAB попадают только нужные ABI благодаря abi split ниже.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
-
-        // Support for 16KB page size
-        externalNativeBuild {
-            cmake {
-                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
-            }
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 
@@ -56,10 +49,25 @@ android {
             keyPassword = "android"
         }
         create("release") {
-            storeFile = file("${rootProject.projectDir}/${localProps["RELEASE_STORE_FILE"] ?: "release.keystore"}")
-            storePassword = localProps["RELEASE_STORE_PASSWORD"] ?: ""
-            keyAlias = localProps["RELEASE_KEY_ALIAS"] ?: ""
-            keyPassword = localProps["RELEASE_KEY_PASSWORD"] ?: ""
+            val storeFilePath = localProps["RELEASE_STORE_FILE"]
+            val storePasswordValue = localProps["RELEASE_STORE_PASSWORD"]
+            val keyAliasValue = localProps["RELEASE_KEY_ALIAS"]
+            val keyPasswordValue = localProps["RELEASE_KEY_PASSWORD"]
+
+            // Молча собирать релиз с пустыми учётными данными опаснее, чем упасть:
+            // ключи берём из local.properties или переменных окружения.
+            if (listOf(storeFilePath, storePasswordValue, keyAliasValue, keyPasswordValue).any { it.isNullOrBlank() }) {
+                throw GradleException(
+                    "Отсутствуют данные подписи релиза. Задайте RELEASE_STORE_FILE, " +
+                        "RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD " +
+                        "в local.properties или через -P/переменные окружения."
+                )
+            }
+
+            storeFile = file("${rootProject.projectDir}/$storeFilePath")
+            storePassword = storePasswordValue
+            keyAlias = keyAliasValue
+            keyPassword = keyPasswordValue
         }
     }
 
@@ -85,8 +93,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -122,6 +136,13 @@ android {
                 "kotlin-tooling-metadata.json"
             )
         }
+    }
+
+    lint {
+        // Линт должен ломать сборку, иначе ошибки копятся незаметно.
+        abortOnError = true
+        warningsAsErrors = false
+        checkDependencies = false
     }
 }
 
@@ -190,4 +211,7 @@ dependencies {
     testImplementation("org.jsoup:jsoup:1.21.1")
     testImplementation("org.json:json:20250107")
     testImplementation("io.mockk:mockk:1.13.14")
+    // Конкретная реализация XmlPullParser для JVM-тестов: android.util.Xml
+    // в unit-тестах нерабочий, а парсер OPDS/FB2 завязан на него.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

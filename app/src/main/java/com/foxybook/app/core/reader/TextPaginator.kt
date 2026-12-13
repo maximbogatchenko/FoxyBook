@@ -4,8 +4,10 @@ import android.util.Log
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -14,8 +16,9 @@ import com.foxybook.app.core.models.ReaderSettings
 import kotlin.math.max
 
 /**
- * Paginates ContentBlocks into screen-sized pages for Page Mode.
- * Uses exact text measurements via Jetpack Compose TextMeasurer.
+ * Разбивает [ContentBlock] на экранные страницы для Page Mode.
+ * Использует те же [TextStyle] и отступы, что и [BlockComposable],
+ * чтобы измерения вёрстки на 100% совпадали с отрисовкой.
  */
 object TextPaginator {
 
@@ -27,7 +30,7 @@ object TextPaginator {
         val endOffset: Int = 0
     )
 
-    // ─── Cached layout ───
+    // ─── Shared Typography (используется и в TextPaginator, и в BlockComposable) ───
 
     private data class LayoutStyles(
         val headingStyles: Map<Int, TextStyle>,
@@ -44,10 +47,14 @@ object TextPaginator {
         val headingTopPadding: Float,
         val headingBottomPadding: Float,
         val paragraphBottomPadding: Float,
-        val quoteOuterPadding: Float,
-        val quoteInnerPaddingVertical: Float,
+        val quoteOuterVerticalPadding: Float,
+        val quoteHorizontalPadding: Int,
+        val quoteInnerTopPadding: Float,
+        val quoteInnerBottomPadding: Float,
         val quoteAuthorTopPadding: Float,
-        val poemVerticalPadding: Float,
+        val poemStartPadding: Int,
+        val poemTopPadding: Float,
+        val poemBottomPadding: Float,
         val poemTitleBottomPadding: Float,
         val poemAuthorTopPadding: Float,
         val imageBlockHeight: Float,
@@ -55,68 +62,81 @@ object TextPaginator {
         val bottomSafetyBuffer: Float
     )
 
-    // Cache keys (settings + density determine layouts)
-    // Кэш пересчитывается при изменении настроек (fontSize/lineHeight), так что
-    // утечки нет — старые значения заменяются новыми при любом изменении параметров.
+    private data class StyleKey(val fontSize: Int, val lineHeight: Float)
+    private data class PaddingKey(val fontSize: Int, val lineHeight: Float, val density: Float, val fontScale: Float)
+
     private val cacheLock = Any()
-    private var lastSettingsKey: Long = 0
-    private var lastDensityKey: Long = 0L
+    private var lastStyleKey: StyleKey? = null
+    private var lastPaddingKey: PaddingKey? = null
     private var lastStyles: LayoutStyles? = null
     private var lastPaddings: Paddings? = null
 
+    private fun headingLineHeight(sizeSp: Int, lineHeight: Float) =
+        (sizeSp * max(1.1f, lineHeight * 0.85f)).sp
+
     private fun getStyles(settings: ReaderSettings): LayoutStyles {
-        val key = settings.fontSize.toLong() +
-            (settings.lineHeight * 100).toLong() * 1000L
+        val key = StyleKey(settings.fontSize, settings.lineHeight)
         return synchronized(cacheLock) {
-            if (lastStyles != null && key == lastSettingsKey) lastStyles!!
-            lastSettingsKey = key
+            if (lastStyles != null && key == lastStyleKey) return@synchronized lastStyles!!
+            lastStyleKey = key
+            val baseFamily = FontFamily.Default
             val s = LayoutStyles(
                 headingStyles = mapOf(
-                    1 to TextStyle(fontSize = 28.sp, lineHeight = (28 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold),
-                    2 to TextStyle(fontSize = 24.sp, lineHeight = (24 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold),
-                    3 to TextStyle(fontSize = 21.sp, lineHeight = (21 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold),
-                    4 to TextStyle(fontSize = 19.sp, lineHeight = (19 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold),
-                    5 to TextStyle(fontSize = 17.sp, lineHeight = (17 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold),
-                    6 to TextStyle(fontSize = 15.sp, lineHeight = (15 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold)
+                    1 to TextStyle(fontFamily = baseFamily, fontSize = 28.sp, lineHeight = headingLineHeight(28, settings.lineHeight), fontWeight = FontWeight.Bold),
+                    2 to TextStyle(fontFamily = baseFamily, fontSize = 24.sp, lineHeight = headingLineHeight(24, settings.lineHeight), fontWeight = FontWeight.Bold),
+                    3 to TextStyle(fontFamily = baseFamily, fontSize = 21.sp, lineHeight = headingLineHeight(21, settings.lineHeight), fontWeight = FontWeight.Bold),
+                    4 to TextStyle(fontFamily = baseFamily, fontSize = 19.sp, lineHeight = headingLineHeight(19, settings.lineHeight), fontWeight = FontWeight.Bold),
+                    5 to TextStyle(fontFamily = baseFamily, fontSize = 17.sp, lineHeight = headingLineHeight(17, settings.lineHeight), fontWeight = FontWeight.Bold),
+                    6 to TextStyle(fontFamily = baseFamily, fontSize = 15.sp, lineHeight = headingLineHeight(15, settings.lineHeight), fontWeight = FontWeight.Bold)
                 ),
-                defaultHeadingStyle = TextStyle(fontSize = 18.sp, lineHeight = (18 * settings.lineHeight * 0.85).sp, fontWeight = FontWeight.Bold),
-                paragraphStyle = TextStyle(fontSize = settings.fontSize.sp, lineHeight = (settings.fontSize * settings.lineHeight).sp),
-                quoteTextStyle = TextStyle(fontSize = (settings.fontSize - 1).sp, lineHeight = (settings.fontSize * settings.lineHeight).sp, fontStyle = FontStyle.Italic),
-                quoteAuthorStyle = TextStyle(fontSize = (settings.fontSize - 2).sp),
-                poemLineStyle = TextStyle(fontSize = (settings.fontSize - 1).sp, lineHeight = (settings.fontSize * settings.lineHeight * 0.9).sp),
-                poemTitleStyle = TextStyle(fontSize = (settings.fontSize - 1).sp, fontWeight = FontWeight.SemiBold),
-                poemAuthorStyle = TextStyle(fontSize = (settings.fontSize - 2).sp)
+                defaultHeadingStyle = TextStyle(fontFamily = baseFamily, fontSize = 18.sp, lineHeight = headingLineHeight(18, settings.lineHeight), fontWeight = FontWeight.Bold),
+                paragraphStyle = TextStyle(fontFamily = baseFamily, fontSize = settings.fontSize.sp, lineHeight = (settings.fontSize * settings.lineHeight).sp, textAlign = TextAlign.Start),
+                quoteTextStyle = TextStyle(fontFamily = baseFamily, fontSize = (settings.fontSize - 1).sp, lineHeight = (settings.fontSize * settings.lineHeight).sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Justify),
+                quoteAuthorStyle = TextStyle(fontFamily = baseFamily, fontSize = (settings.fontSize - 2).sp, lineHeight = ((settings.fontSize - 2) * settings.lineHeight).sp),
+                poemLineStyle = TextStyle(fontFamily = baseFamily, fontSize = (settings.fontSize - 1).sp, lineHeight = (settings.fontSize * settings.lineHeight * 0.9).sp),
+                poemTitleStyle = TextStyle(fontFamily = baseFamily, fontSize = (settings.fontSize - 1).sp, lineHeight = (settings.fontSize * settings.lineHeight * 0.9).sp, fontWeight = FontWeight.SemiBold),
+                poemAuthorStyle = TextStyle(fontFamily = baseFamily, fontSize = (settings.fontSize - 2).sp, lineHeight = ((settings.fontSize - 2) * settings.lineHeight).sp)
             )
             lastStyles = s
             s
         }
     }
 
+    fun headingStyle(level: Int, settings: ReaderSettings): TextStyle {
+        val styles = getStyles(settings)
+        return styles.headingStyles[level] ?: styles.defaultHeadingStyle
+    }
+
+    fun paragraphStyle(settings: ReaderSettings): TextStyle = getStyles(settings).paragraphStyle
+    fun quoteTextStyle(settings: ReaderSettings): TextStyle = getStyles(settings).quoteTextStyle
+    fun quoteAuthorStyle(settings: ReaderSettings): TextStyle = getStyles(settings).quoteAuthorStyle
+    fun poemTitleStyle(settings: ReaderSettings): TextStyle = getStyles(settings).poemTitleStyle
+    fun poemLineStyle(settings: ReaderSettings): TextStyle = getStyles(settings).poemLineStyle
+    fun poemAuthorStyle(settings: ReaderSettings): TextStyle = getStyles(settings).poemAuthorStyle
+
     private fun getPaddings(settings: ReaderSettings, density: Density): Paddings {
-        val key = (settings.fontSize.toLong() * 100) +
-            (settings.lineHeight * 100).toLong() +
-            (density.density * 1000).toLong() * 100_000L
+        val key = PaddingKey(settings.fontSize, settings.lineHeight, density.density, density.fontScale)
         return synchronized(cacheLock) {
-            if (lastPaddings != null && key == lastDensityKey) lastPaddings!!
-            lastDensityKey = key
+            if (lastPaddings != null && key == lastPaddingKey) return@synchronized lastPaddings!!
+            lastPaddingKey = key
             val lineHeightPx = with(density) { (settings.fontSize * settings.lineHeight).sp.toPx() }
-            // contentHeightPx уже вычитает верхний и нижний отступы плюс вырез камеры.
-            // bottomSafetyBuffer резервирует дополнительный зазор снизу, чтобы текст
-            // никогда не заходил на отступ и на номер страницы. Всегда переносится на
-            // следующую страницу вместо выхода за границу.
-            val labelReservePx = with(density) { 32.dp.roundToPx() }.toFloat()
-            val bottomSafetyBuffer = max(lineHeightPx * 2.5f, labelReservePx * 1.5f)
+            val labelReservePx = with(density) { 40.dp.roundToPx() }.toFloat()
+            val bottomSafetyBuffer = max(lineHeightPx * 2.0f, labelReservePx)
             val p = Paddings(
-                headingTopPadding = with(density) { 16.dp.toPx() },
-                headingBottomPadding = with(density) { 8.dp.toPx() },
-                paragraphBottomPadding = with(density) { (settings.fontSize * 0.4).dp.toPx() },
-                quoteOuterPadding = with(density) { 6.dp.toPx() },
-                quoteInnerPaddingVertical = with(density) { 8.dp.toPx() },
-                quoteAuthorTopPadding = with(density) { 4.dp.toPx() },
-                poemVerticalPadding = with(density) { 8.dp.toPx() },
-                poemTitleBottomPadding = with(density) { 6.dp.toPx() },
-                poemAuthorTopPadding = with(density) { 6.dp.toPx() },
-                imageBlockHeight = with(density) { 200.dp.toPx() },
+                headingTopPadding = with(density) { 16.dp.roundToPx() }.toFloat(),
+                headingBottomPadding = with(density) { 8.dp.roundToPx() }.toFloat(),
+                paragraphBottomPadding = with(density) { (settings.fontSize * 0.4).dp.roundToPx() }.toFloat(),
+                quoteOuterVerticalPadding = with(density) { 6.dp.roundToPx() }.toFloat(),
+                quoteHorizontalPadding = with(density) { (12 + 4).dp.roundToPx() },
+                quoteInnerTopPadding = with(density) { 8.dp.roundToPx() }.toFloat(),
+                quoteInnerBottomPadding = with(density) { 8.dp.roundToPx() }.toFloat(),
+                quoteAuthorTopPadding = with(density) { 4.dp.roundToPx() }.toFloat(),
+                poemStartPadding = with(density) { 24.dp.roundToPx() },
+                poemTopPadding = with(density) { 8.dp.roundToPx() }.toFloat(),
+                poemBottomPadding = with(density) { 8.dp.roundToPx() }.toFloat(),
+                poemTitleBottomPadding = with(density) { 6.dp.roundToPx() }.toFloat(),
+                poemAuthorTopPadding = with(density) { 6.dp.roundToPx() }.toFloat(),
+                imageBlockHeight = with(density) { 200.dp.roundToPx() }.toFloat(),
                 lineHeightPx = lineHeightPx,
                 bottomSafetyBuffer = bottomSafetyBuffer
             )
@@ -146,19 +166,26 @@ object TextPaginator {
 
         val minUsableHeight = max(pad.lineHeightPx * 2f, pad.bottomSafetyBuffer * 0.5f)
         val usableHeightPx = (pageHeightPx - pad.bottomSafetyBuffer).coerceAtLeast(minUsableHeight)
+        val safePageWidthPx = pageWidthPx.coerceAtLeast(1)
 
         val remainingBlocks = ArrayDeque(blocks)
 
+        fun flushPage() {
+            if (currentPageBlocks.isEmpty()) return
+            val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
+            pages.add(page)
+            cumulativeOffsetInChapter = page.endOffset
+            currentPageBlocks = mutableListOf()
+            currentHeight = 0f
+        }
+
         while (remainingBlocks.isNotEmpty()) {
             val block = remainingBlocks.removeFirst()
-            val remainingHeight = (usableHeightPx - currentHeight).coerceAtLeast(0f)
+            var remainingHeight = (usableHeightPx - currentHeight).coerceAtLeast(0f)
 
             if (remainingHeight < pad.lineHeightPx && currentPageBlocks.isNotEmpty()) {
-                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                pages.add(page)
-                cumulativeOffsetInChapter = page.endOffset
-                currentPageBlocks = mutableListOf()
-                currentHeight = 0f
+                flushPage()
+                remainingHeight = usableHeightPx
             }
 
             when (block) {
@@ -167,85 +194,107 @@ object TextPaginator {
                     val textLayout = textMeasurer.measure(
                         text = block.text,
                         style = style,
-                        constraints = Constraints(maxWidth = pageWidthPx)
+                        constraints = Constraints(maxWidth = safePageWidthPx)
                     )
-                    val blockHeight = textLayout.size.height + pad.headingTopPadding + pad.headingBottomPadding
+                    val bottomPad = if (block.isSplitAtBottom) 0f else pad.headingBottomPadding
+                    val blockHeight = textLayout.size.height + pad.headingTopPadding + bottomPad
                     if (blockHeight <= remainingHeight) {
                         currentPageBlocks.add(block)
                         currentHeight += blockHeight
                     } else {
+                        val availForText = remainingHeight - pad.headingTopPadding
                         var lastFittingLine = -1
-                        for (i in 0 until textLayout.lineCount) {
-                            if (textLayout.getLineBottom(i) <= remainingHeight) {
-                                lastFittingLine = i
-                            } else {
-                                break
+                        if (availForText > 0f) {
+                            for (i in 0 until textLayout.lineCount) {
+                                if (textLayout.getLineBottom(i) <= availForText) {
+                                    lastFittingLine = i
+                                } else {
+                                    break
+                                }
                             }
                         }
 
                         if (lastFittingLine >= 0) {
                             val splitIndex = textLayout.getLineEnd(lastFittingLine)
                             if (splitIndex > 0 && splitIndex < block.text.length) {
-                                val firstPart = block.text.substring(0, splitIndex)
-                                val secondPart = block.text.substring(splitIndex)
-
-                                currentPageBlocks.add(ContentBlock.Heading(text = firstPart, level = block.level).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-
-                                remainingBlocks.addFirst(ContentBlock.Heading(text = secondPart, level = block.level).apply { originalIndex = block.originalIndex })
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                val firstPart = block.text.substring(0, splitIndex).trimEnd()
+                                val rawSecond = block.text.substring(splitIndex)
+                                val secondPart = rawSecond.trimStart()
+                                val leadingTrim = rawSecond.length - secondPart.length
+                                if (firstPart.isNotEmpty()) {
+                                    currentPageBlocks.add(
+                                        ContentBlock.Heading(
+                                            text = firstPart,
+                                            level = block.level,
+                                            isSplit = true,
+                                            blockSliceStart = block.sliceStart
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
+                                flushPage()
+                                if (secondPart.isNotEmpty()) {
+                                    remainingBlocks.addFirst(
+                                        ContentBlock.Heading(
+                                            text = secondPart,
+                                            level = block.level,
+                                            isSplit = block.isSplit,
+                                            blockSliceStart = block.sliceStart + splitIndex + leadingTrim
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
                                 continue
                             }
                         }
 
                         if (currentPageBlocks.isEmpty()) {
-                            // Страница пустая, но заголовок выше доступной области — режем по символам
-                            val text = block.text
-                            var cut = 1
-                            while (cut < text.length) {
-                                val part = text.substring(0, cut)
-                                val testLayout = textMeasurer.measure(
-                                    text = part,
-                                    style = style,
-                                    constraints = Constraints(maxWidth = pageWidthPx)
+                            val maxTextHeight = (usableHeightPx - pad.headingTopPadding).coerceAtLeast(pad.lineHeightPx)
+                            val splitIndex = findMaxFittingCharIndex(
+                                text = block.text,
+                                style = style,
+                                maxWidth = safePageWidthPx,
+                                maxHeight = maxTextHeight,
+                                textMeasurer = textMeasurer
+                            )
+                            if (splitIndex < block.text.length) {
+                                val firstPart = block.text.substring(0, splitIndex).trimEnd().ifEmpty { block.text.substring(0, splitIndex) }
+                                val rawSecond = block.text.substring(splitIndex)
+                                val secondPart = rawSecond.trimStart()
+                                val leadingTrim = rawSecond.length - secondPart.length
+                                currentPageBlocks.add(
+                                    ContentBlock.Heading(
+                                        text = firstPart,
+                                        level = block.level,
+                                        isSplit = true,
+                                        blockSliceStart = block.sliceStart
+                                    ).apply { originalIndex = block.originalIndex }
                                 )
-                                val testHeight = testLayout.size.height + pad.headingTopPadding + pad.headingBottomPadding
-                                if (testHeight > usableHeightPx.coerceAtLeast(0f)) break
-                                cut++
-                            }
-                            val splitIndex = (cut - 1).coerceAtLeast(1)
-                            if (splitIndex < text.length) {
-                                val firstPart = text.substring(0, splitIndex)
-                                val secondPart = text.substring(splitIndex)
-                                currentPageBlocks.add(ContentBlock.Heading(text = firstPart, level = block.level).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-                                remainingBlocks.addFirst(ContentBlock.Heading(text = secondPart, level = block.level).apply { originalIndex = block.originalIndex })
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                flushPage()
+                                if (secondPart.isNotEmpty()) {
+                                    remainingBlocks.addFirst(
+                                        ContentBlock.Heading(
+                                            text = secondPart,
+                                            level = block.level,
+                                            isSplit = block.isSplit,
+                                            blockSliceStart = block.sliceStart + splitIndex + leadingTrim
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
                                 continue
                             }
                             currentPageBlocks.add(block)
                             currentHeight += blockHeight
                         } else {
                             remainingBlocks.addFirst(block)
-                            val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                            pages.add(page)
-                            cumulativeOffsetInChapter = page.endOffset
-                            currentPageBlocks = mutableListOf()
-                            currentHeight = 0f
+                            flushPage()
                         }
                     }
                 }
+
                 is ContentBlock.Paragraph -> {
                     val textLayout = textMeasurer.measure(
                         text = block.text,
                         style = ls.paragraphStyle,
-                        constraints = Constraints(maxWidth = pageWidthPx)
+                        constraints = Constraints(maxWidth = safePageWidthPx)
                     )
                     val needsBottomPadding = !block.isSplitAtBottom
                     val blockHeight = textLayout.size.height + (if (needsBottomPadding) pad.paragraphBottomPadding else 0f)
@@ -266,167 +315,229 @@ object TextPaginator {
                         if (lastFittingLine >= 0) {
                             val splitIndex = textLayout.getLineEnd(lastFittingLine)
                             if (splitIndex > 0 && splitIndex < block.text.length) {
-                                val firstPart = block.text.substring(0, splitIndex)
-                                val secondPart = block.text.substring(splitIndex)
-
-                                currentPageBlocks.add(ContentBlock.Paragraph(text = firstPart, isSplit = true).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-
-                                remainingBlocks.addFirst(ContentBlock.Paragraph(text = secondPart, isSplit = block.isSplit).apply { originalIndex = block.originalIndex })
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                val firstPart = block.text.substring(0, splitIndex).trimEnd()
+                                val rawSecond = block.text.substring(splitIndex)
+                                val secondPart = rawSecond.trimStart()
+                                val leadingTrim = rawSecond.length - secondPart.length
+                                if (firstPart.isNotEmpty()) {
+                                    currentPageBlocks.add(
+                                        ContentBlock.Paragraph(
+                                            text = firstPart,
+                                            isSplit = true,
+                                            blockSliceStart = block.sliceStart
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
+                                flushPage()
+                                if (secondPart.isNotEmpty()) {
+                                    remainingBlocks.addFirst(
+                                        ContentBlock.Paragraph(
+                                            text = secondPart,
+                                            isSplit = block.isSplit,
+                                            blockSliceStart = block.sliceStart + splitIndex + leadingTrim
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
                                 continue
                             } else if (splitIndex > 0) {
-                                currentPageBlocks.add(ContentBlock.Paragraph(text = block.text, isSplit = true).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                // Все строки влезли, не влез только нижний отступ — кладём без него и закрываем страницу
+                                currentPageBlocks.add(
+                                    ContentBlock.Paragraph(
+                                        text = block.text,
+                                        isSplit = true,
+                                        blockSliceStart = block.sliceStart
+                                    ).apply { originalIndex = block.originalIndex }
+                                )
+                                flushPage()
                                 continue
                             }
                         }
 
                         if (currentPageBlocks.isEmpty()) {
-                            // Страница пустая, но блок выше доступной области —
-                            // режем по символам вместо выхода за нижний отступ.
-                            val text = block.text
-                            var cut = 1
-                            while (cut < text.length) {
-                                val part = text.substring(0, cut)
-                                val testLayout = textMeasurer.measure(
-                                    text = part,
-                                    style = ls.paragraphStyle,
-                                    constraints = Constraints(maxWidth = pageWidthPx)
+                            val splitIndex = findMaxFittingCharIndex(
+                                text = block.text,
+                                style = ls.paragraphStyle,
+                                maxWidth = safePageWidthPx,
+                                maxHeight = usableHeightPx,
+                                textMeasurer = textMeasurer
+                            )
+                            if (splitIndex < block.text.length) {
+                                val firstPart = block.text.substring(0, splitIndex).trimEnd().ifEmpty { block.text.substring(0, splitIndex) }
+                                val rawSecond = block.text.substring(splitIndex)
+                                val secondPart = rawSecond.trimStart()
+                                val leadingTrim = rawSecond.length - secondPart.length
+                                currentPageBlocks.add(
+                                    ContentBlock.Paragraph(
+                                        text = firstPart,
+                                        isSplit = true,
+                                        blockSliceStart = block.sliceStart
+                                    ).apply { originalIndex = block.originalIndex }
                                 )
-                                if (testLayout.size.height > usableHeightPx.coerceAtLeast(0f)) break
-                                cut++
-                            }
-                            val splitIndex = (cut - 1).coerceAtLeast(1)
-                            if (splitIndex < text.length) {
-                                val firstPart = text.substring(0, splitIndex)
-                                val secondPart = text.substring(splitIndex)
-                                currentPageBlocks.add(ContentBlock.Paragraph(text = firstPart, isSplit = true).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-                                remainingBlocks.addFirst(ContentBlock.Paragraph(text = secondPart, isSplit = block.isSplit).apply { originalIndex = block.originalIndex })
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                flushPage()
+                                if (secondPart.isNotEmpty()) {
+                                    remainingBlocks.addFirst(
+                                        ContentBlock.Paragraph(
+                                            text = secondPart,
+                                            isSplit = block.isSplit,
+                                            blockSliceStart = block.sliceStart + splitIndex + leadingTrim
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
                                 continue
                             }
-                            // Абсолютный fallback: блок неделим — добавляем как есть
                             currentPageBlocks.add(block)
                             currentHeight += blockHeight
                         } else {
                             remainingBlocks.addFirst(block)
-                            val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                            pages.add(page)
-                            cumulativeOffsetInChapter = page.endOffset
-                            currentPageBlocks = mutableListOf()
-                            currentHeight = 0f
+                            flushPage()
                         }
                     }
                 }
+
                 is ContentBlock.Quote -> {
-                    val qHMargin = with(density) { (12 + 4).dp.roundToPx() }
+                    val quoteWidth = (safePageWidthPx - pad.quoteHorizontalPadding).coerceAtLeast(1)
                     val quoteLayout = textMeasurer.measure(
                         text = block.text,
                         style = ls.quoteTextStyle,
-                        constraints = Constraints(maxWidth = pageWidthPx - qHMargin)
+                        constraints = Constraints(maxWidth = quoteWidth)
                     )
                     var authorHeight = 0f
                     if (block.author != null) {
                         val authorLayout = textMeasurer.measure(
                             text = block.author,
                             style = ls.quoteAuthorStyle,
-                            constraints = Constraints(maxWidth = pageWidthPx - qHMargin)
+                            constraints = Constraints(maxWidth = quoteWidth)
                         )
                         authorHeight = authorLayout.size.height + pad.quoteAuthorTopPadding
                     }
-                    val blockContentHeight = quoteLayout.size.height + authorHeight
-                    val blockHeight = blockContentHeight + (pad.quoteOuterPadding * 2) + (pad.quoteInnerPaddingVertical * 2)
+                    val bottomInner = if (block.isSplitAtBottom) 0f else pad.quoteInnerBottomPadding
+                    val chromeVertical = (pad.quoteOuterVerticalPadding * 2) + pad.quoteInnerTopPadding + bottomInner
+                    val blockHeight = quoteLayout.size.height + authorHeight + chromeVertical
 
                     if (blockHeight <= remainingHeight) {
                         currentPageBlocks.add(block)
                         currentHeight += blockHeight
                     } else {
-                        val spaceForText = remainingHeight - (pad.quoteOuterPadding * 2) - (pad.quoteInnerPaddingVertical * 2)
+                        // При переносе первой части цитаты author остаётся только на финальной части,
+                        // а нижний inner padding обнуляется через isSplit = true.
+                        val splitChrome = (pad.quoteOuterVerticalPadding * 2) + pad.quoteInnerTopPadding
+                        val spaceForText = remainingHeight - splitChrome
                         var lastFittingLine = -1
-                        for (i in 0 until quoteLayout.lineCount) {
-                            if (quoteLayout.getLineBottom(i) <= spaceForText) {
-                                lastFittingLine = i
-                            } else {
-                                break
+                        if (spaceForText > 0f) {
+                            for (i in 0 until quoteLayout.lineCount) {
+                                if (quoteLayout.getLineBottom(i) <= spaceForText) {
+                                    lastFittingLine = i
+                                } else {
+                                    break
+                                }
                             }
                         }
 
                         if (lastFittingLine >= 0) {
-                            val splitIndex = quoteLayout.getLineEnd(lastFittingLine)
+                            // Если все строки текста влезли, но не влез author — отступаем на 1 строку,
+                            // чтобы автор не отрывался от цитаты и не выходил за нижнюю границу.
+                            val lineIdx = if (lastFittingLine == quoteLayout.lineCount - 1 &&
+                                block.author != null &&
+                                lastFittingLine > 0
+                            ) {
+                                lastFittingLine - 1
+                            } else {
+                                lastFittingLine
+                            }
+                            val splitIndex = quoteLayout.getLineEnd(lineIdx)
                             if (splitIndex > 0 && splitIndex < block.text.length) {
-                                val firstPart = block.text.substring(0, splitIndex)
-                                val secondPart = block.text.substring(splitIndex)
-
-                                currentPageBlocks.add(ContentBlock.Quote(text = firstPart, author = block.author, isSplit = true).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-
-                                remainingBlocks.addFirst(ContentBlock.Quote(text = secondPart, author = block.author, isSplit = block.isSplit).apply { originalIndex = block.originalIndex })
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                val firstPart = block.text.substring(0, splitIndex).trimEnd()
+                                val rawSecond = block.text.substring(splitIndex)
+                                val secondPart = rawSecond.trimStart()
+                                val leadingTrim = rawSecond.length - secondPart.length
+                                if (firstPart.isNotEmpty()) {
+                                    currentPageBlocks.add(
+                                        ContentBlock.Quote(
+                                            text = firstPart,
+                                            author = null,
+                                            isSplit = true,
+                                            blockSliceStart = block.sliceStart
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
+                                flushPage()
+                                if (secondPart.isNotEmpty()) {
+                                    remainingBlocks.addFirst(
+                                        ContentBlock.Quote(
+                                            text = secondPart,
+                                            author = block.author,
+                                            isSplit = block.isSplit,
+                                            blockSliceStart = block.sliceStart + splitIndex + leadingTrim
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
+                                continue
+                            } else if (splitIndex > 0 && block.author == null) {
+                                currentPageBlocks.add(
+                                    ContentBlock.Quote(
+                                        text = block.text,
+                                        author = null,
+                                        isSplit = true,
+                                        blockSliceStart = block.sliceStart
+                                    ).apply { originalIndex = block.originalIndex }
+                                )
+                                flushPage()
                                 continue
                             }
                         }
 
                         if (currentPageBlocks.isEmpty()) {
-                            // Страница пустая, но цитата выше доступной области — режем по символам
-                            val text = block.text
-                            var cut = 1
-                            while (cut < text.length) {
-                                val part = text.substring(0, cut)
-                                val testLayout = textMeasurer.measure(
-                                    text = part,
-                                    style = ls.quoteTextStyle,
-                                    constraints = Constraints(maxWidth = pageWidthPx - qHMargin)
+                            val maxTextHeight = (usableHeightPx - splitChrome).coerceAtLeast(pad.lineHeightPx)
+                            val splitIndex = findMaxFittingCharIndex(
+                                text = block.text,
+                                style = ls.quoteTextStyle,
+                                maxWidth = quoteWidth,
+                                maxHeight = maxTextHeight,
+                                textMeasurer = textMeasurer
+                            )
+                            if (splitIndex < block.text.length) {
+                                val firstPart = block.text.substring(0, splitIndex).trimEnd().ifEmpty { block.text.substring(0, splitIndex) }
+                                val rawSecond = block.text.substring(splitIndex)
+                                val secondPart = rawSecond.trimStart()
+                                val leadingTrim = rawSecond.length - secondPart.length
+                                currentPageBlocks.add(
+                                    ContentBlock.Quote(
+                                        text = firstPart,
+                                        author = null,
+                                        isSplit = true,
+                                        blockSliceStart = block.sliceStart
+                                    ).apply { originalIndex = block.originalIndex }
                                 )
-                                if (testLayout.size.height + authorHeight + (pad.quoteOuterPadding * 2) + (pad.quoteInnerPaddingVertical * 2) > usableHeightPx.coerceAtLeast(0f)) break
-                                cut++
-                            }
-                            val splitIndex = (cut - 1).coerceAtLeast(1)
-                            if (splitIndex < text.length) {
-                                val firstPart = text.substring(0, splitIndex)
-                                val secondPart = text.substring(splitIndex)
-                                currentPageBlocks.add(ContentBlock.Quote(text = firstPart, author = block.author, isSplit = true).apply { originalIndex = block.originalIndex })
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-                                remainingBlocks.addFirst(ContentBlock.Quote(text = secondPart, author = block.author, isSplit = block.isSplit).apply { originalIndex = block.originalIndex })
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
+                                flushPage()
+                                if (secondPart.isNotEmpty()) {
+                                    remainingBlocks.addFirst(
+                                        ContentBlock.Quote(
+                                            text = secondPart,
+                                            author = block.author,
+                                            isSplit = block.isSplit,
+                                            blockSliceStart = block.sliceStart + splitIndex + leadingTrim
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                }
                                 continue
                             }
                             currentPageBlocks.add(block)
                             currentHeight += blockHeight
                         } else {
                             remainingBlocks.addFirst(block)
-                            val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                            pages.add(page)
-                            cumulativeOffsetInChapter = page.endOffset
-                            currentPageBlocks = mutableListOf()
-                            currentHeight = 0f
+                            flushPage()
                         }
                     }
                 }
+
                 is ContentBlock.Poem -> {
+                    val poemWidth = (safePageWidthPx - pad.poemStartPadding).coerceAtLeast(1)
                     var titleHeight = 0f
                     if (block.title != null) {
                         val titleLayout = textMeasurer.measure(
                             text = block.title,
                             style = ls.poemTitleStyle,
-                            constraints = Constraints(maxWidth = pageWidthPx)
+                            constraints = Constraints(maxWidth = poemWidth)
                         )
                         titleHeight = titleLayout.size.height + pad.poemTitleBottomPadding
                     }
@@ -435,23 +546,24 @@ object TextPaginator {
                         val authorLayout = textMeasurer.measure(
                             text = block.author,
                             style = ls.poemAuthorStyle,
-                            constraints = Constraints(maxWidth = pageWidthPx)
+                            constraints = Constraints(maxWidth = poemWidth)
                         )
                         authorHeight = authorLayout.size.height + pad.poemAuthorTopPadding
                     }
 
                     val lineLayouts: List<TextLayoutResult> = block.lines.map {
-                        textMeasurer.measure(it, ls.poemLineStyle, constraints = Constraints(maxWidth = pageWidthPx))
+                        textMeasurer.measure(it, ls.poemLineStyle, constraints = Constraints(maxWidth = poemWidth))
                     }
+                    val bottomPad = if (block.isSplitAtBottom) 0f else pad.poemBottomPadding
                     val poemContentHeight = titleHeight + lineLayouts.sumOf { it.size.height.toDouble() }.toFloat() + authorHeight
-                    val blockHeight = poemContentHeight + (pad.poemVerticalPadding * 2)
+                    val blockHeight = poemContentHeight + pad.poemTopPadding + bottomPad
 
                     if (blockHeight <= remainingHeight) {
                         currentPageBlocks.add(block)
                         currentHeight += blockHeight
                     } else {
                         var linesFitted = 0
-                        var currentPoemHeight = titleHeight + pad.poemVerticalPadding
+                        var currentPoemHeight = pad.poemTopPadding + titleHeight
                         for (layout in lineLayouts) {
                             if (currentPoemHeight + layout.size.height <= remainingHeight) {
                                 currentPoemHeight += layout.size.height
@@ -461,85 +573,170 @@ object TextPaginator {
                             }
                         }
 
-                        if (linesFitted > 0) {
+                        // Если все строки влезли, но не влез author — последнюю строку переносим вместе с author
+                        if (linesFitted == block.lines.size && block.author != null && linesFitted > 1) {
+                            linesFitted--
+                        }
+
+                        if (linesFitted > 0 && linesFitted < block.lines.size) {
                             val firstPartLines = block.lines.take(linesFitted)
                             val secondPartLines = block.lines.drop(linesFitted)
+                            val consumedChars = firstPartLines.sumOf { it.length + 1 }
 
-                            currentPageBlocks.add(ContentBlock.Poem(lines = firstPartLines, title = block.title, author = block.author, isSplit = true).apply { originalIndex = block.originalIndex })
-                            val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                            pages.add(page)
-                            cumulativeOffsetInChapter = page.endOffset
+                            currentPageBlocks.add(
+                                ContentBlock.Poem(
+                                    lines = firstPartLines,
+                                    title = block.title,
+                                    author = null,
+                                    isSplit = true,
+                                    blockSliceStart = block.sliceStart
+                                ).apply { originalIndex = block.originalIndex }
+                            )
+                            flushPage()
 
-                            remainingBlocks.addFirst(ContentBlock.Poem(lines = secondPartLines, title = null, author = block.author, isSplit = block.isSplit).apply { originalIndex = block.originalIndex })
-                            currentPageBlocks = mutableListOf()
-                            currentHeight = 0f
-                        } else {
-                            if (currentPageBlocks.isEmpty()) {
-                                // Страница пустая, но стихотворение не влезает —
-                                // добавляем хотя бы первую строку, чтобы не выходить за границу
-                                if (linesFitted > 0) {
-                                    val firstPartLines = block.lines.take(linesFitted)
-                                    val secondPartLines = block.lines.drop(linesFitted)
-                                    currentPageBlocks.add(ContentBlock.Poem(lines = firstPartLines, title = block.title, author = block.author, isSplit = true).apply { originalIndex = block.originalIndex })
-                                    val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                    pages.add(page)
-                                    cumulativeOffsetInChapter = page.endOffset
-                                    remainingBlocks.addFirst(ContentBlock.Poem(lines = secondPartLines, title = null, author = block.author, isSplit = block.isSplit).apply { originalIndex = block.originalIndex })
-                                    currentPageBlocks = mutableListOf()
-                                    currentHeight = 0f
+                            remainingBlocks.addFirst(
+                                ContentBlock.Poem(
+                                    lines = secondPartLines,
+                                    title = null,
+                                    author = block.author,
+                                    isSplit = block.isSplit,
+                                    blockSliceStart = block.sliceStart + consumedChars
+                                ).apply { originalIndex = block.originalIndex }
+                            )
+                        } else if (currentPageBlocks.isEmpty()) {
+                            // На пустой странице не влезла даже первая строка (например, гигантская строка без переносов)
+                            if (block.lines.size > 1) {
+                                val firstLineLen = block.lines.first().length + 1
+                                currentPageBlocks.add(
+                                    ContentBlock.Poem(
+                                        lines = listOf(block.lines.first()),
+                                        title = block.title,
+                                        author = null,
+                                        isSplit = true,
+                                        blockSliceStart = block.sliceStart
+                                    ).apply { originalIndex = block.originalIndex }
+                                )
+                                flushPage()
+                                remainingBlocks.addFirst(
+                                    ContentBlock.Poem(
+                                        lines = block.lines.drop(1),
+                                        title = null,
+                                        author = block.author,
+                                        isSplit = block.isSplit,
+                                        blockSliceStart = block.sliceStart + firstLineLen
+                                    ).apply { originalIndex = block.originalIndex }
+                                )
+                            } else {
+                                val singleLine = block.lines.firstOrNull().orEmpty()
+                                val maxLineHeight = (usableHeightPx - pad.poemTopPadding - titleHeight).coerceAtLeast(pad.lineHeightPx)
+                                val splitIdx = if (singleLine.isNotEmpty()) {
+                                    findMaxFittingCharIndex(singleLine, ls.poemLineStyle, poemWidth, maxLineHeight, textMeasurer)
+                                } else 0
+                                if (splitIdx > 0 && splitIdx < singleLine.length) {
+                                    val firstLine = singleLine.substring(0, splitIdx).trimEnd().ifEmpty { singleLine.substring(0, splitIdx) }
+                                    val rawSecond = singleLine.substring(splitIdx)
+                                    val secondLine = rawSecond.trimStart()
+                                    val leadingTrim = rawSecond.length - secondLine.length
+                                    currentPageBlocks.add(
+                                        ContentBlock.Poem(
+                                            lines = listOf(firstLine),
+                                            title = block.title,
+                                            author = null,
+                                            isSplit = true,
+                                            blockSliceStart = block.sliceStart
+                                        ).apply { originalIndex = block.originalIndex }
+                                    )
+                                    flushPage()
+                                    if (secondLine.isNotEmpty() || block.author != null) {
+                                        remainingBlocks.addFirst(
+                                            ContentBlock.Poem(
+                                                lines = if (secondLine.isNotEmpty()) listOf(secondLine) else emptyList(),
+                                                title = null,
+                                                author = block.author,
+                                                isSplit = block.isSplit,
+                                                blockSliceStart = block.sliceStart + splitIdx + leadingTrim
+                                            ).apply { originalIndex = block.originalIndex }
+                                        )
+                                    }
                                 } else {
                                     currentPageBlocks.add(block)
                                     currentHeight += blockHeight
                                 }
-                            } else {
-                                remainingBlocks.addFirst(block)
-                                val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                                pages.add(page)
-                                cumulativeOffsetInChapter = page.endOffset
-                                currentPageBlocks = mutableListOf()
-                                currentHeight = 0f
                             }
+                        } else {
+                            remainingBlocks.addFirst(block)
+                            flushPage()
                         }
                     }
                 }
+
                 is ContentBlock.EmptyLine -> {
-                    val h = with(density) { block.height.dp.toPx() }
+                    val h = with(density) { block.height.dp.roundToPx() }.toFloat()
                     if (h <= remainingHeight) {
                         currentPageBlocks.add(block)
                         currentHeight += h
                     } else if (currentPageBlocks.isEmpty()) {
-                        // Пустая строка не влезает на пустую страницу — пропускаем её
                         continue
                     } else {
                         remainingBlocks.addFirst(block)
-                        val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                        pages.add(page)
-                        cumulativeOffsetInChapter = page.endOffset
-                        currentPageBlocks = mutableListOf()
-                        currentHeight = 0f
+                        flushPage()
                     }
                 }
+
                 is ContentBlock.Image -> {
                     if (pad.imageBlockHeight <= remainingHeight || currentPageBlocks.isEmpty()) {
                         currentPageBlocks.add(block)
                         currentHeight += pad.imageBlockHeight
                     } else {
                         remainingBlocks.addFirst(block)
-                        val page = createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter)
-                        pages.add(page)
-                        cumulativeOffsetInChapter = page.endOffset
-                        currentPageBlocks = mutableListOf()
-                        currentHeight = 0f
+                        flushPage()
                     }
                 }
             }
         }
 
         if (currentPageBlocks.isNotEmpty()) {
-            pages.add(createPage(currentPageBlocks, chapterIndex, pages.size, cumulativeOffsetInChapter))
+            flushPage()
         }
 
         return pages.ifEmpty { listOf(Page(emptyList(), chapterIndex, 0)) }
+    }
+
+    /** Бинарный поиск максимального индекса символа, который помещается в [maxHeight]. */
+    private fun findMaxFittingCharIndex(
+        text: String,
+        style: TextStyle,
+        maxWidth: Int,
+        maxHeight: Float,
+        textMeasurer: TextMeasurer
+    ): Int {
+        if (text.length <= 1) return text.length
+        val budget = maxHeight.coerceAtLeast(1f)
+        var low = 1
+        var high = text.length
+        var best = 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val layout = textMeasurer.measure(
+                text = text.substring(0, mid),
+                style = style,
+                constraints = Constraints(maxWidth = maxWidth)
+            )
+            if (layout.size.height <= budget) {
+                best = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        // По возможности сдвигаемся к ближайшему пробелу назад, чтобы не рвать слово посередине
+        if (best < text.length) {
+            val spaceIdx = text.lastIndexOf(' ', startIndex = best - 1)
+            if (spaceIdx > best / 2) {
+                return spaceIdx + 1
+            }
+        }
+        return best.coerceAtLeast(1)
     }
 
     private fun createPage(blocks: List<ContentBlock>, chapterIndex: Int, pageIndex: Int, startOffset: Int): Page {

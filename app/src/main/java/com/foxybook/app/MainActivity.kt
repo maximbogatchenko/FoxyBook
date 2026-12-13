@@ -12,13 +12,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-<<<<<<< HEAD
-=======
 import kotlinx.coroutines.runBlocking
->>>>>>> d24a20e (FoxyBook v1.9)
 import com.foxybook.app.core.datastore.DataStoreManager
 import com.foxybook.app.core.models.StartScreen
 import com.foxybook.app.core.utils.LocaleHelper
+import com.foxybook.app.features.onboarding.OnboardingLaunchMode
+import com.foxybook.app.features.onboarding.resolveOnboardingLaunchMode
 import com.foxybook.app.navigation.MainApp
 import com.foxybook.app.ui.theme.FoxyBookAppTheme
 import kotlinx.coroutines.Dispatchers
@@ -37,23 +36,30 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-<<<<<<< HEAD
-=======
         // Стартовый экран читается ДО setContent, чтобы маршрут не зависел от того,
         // успел ли DataStore отдать значение к моменту отрисовки графа навигации.
         var startRoute = StartScreen.NEW_BOOKS
+        var onboardingLaunchMode = OnboardingLaunchMode.NONE
 
->>>>>>> d24a20e (FoxyBook v1.9)
         // Применяем сохранённую локаль — Koin уже инициализирован в Application.onCreate()
         try {
             val dataStoreManager = org.koin.java.KoinJavaComponent.get<DataStoreManager>(DataStoreManager::class.java) as DataStoreManager
             // Читаем из кэша DataStore — обычно <1ms
             val dm = dataStoreManager
-<<<<<<< HEAD
-=======
             startRoute = runBlocking { dm.startScreen.first() }
-            Log.d(TAG, "startRoute = $startRoute")
->>>>>>> d24a20e (FoxyBook v1.9)
+            val currentVersionCode = try {
+                packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
+            } catch (_: Exception) {
+                1
+            }
+            val lastSeenVersionCode = runBlocking { dm.lastSeenVersionCode.first() }
+            val hasExistingPrefs = runBlocking { dm.hasExistingPreferences.first() }
+            onboardingLaunchMode = resolveOnboardingLaunchMode(
+                lastSeenVersionCode = lastSeenVersionCode,
+                currentVersionCode = currentVersionCode,
+                hasExistingPreferences = hasExistingPrefs
+            )
+            Log.d(TAG, "startRoute = $startRoute, onboardingMode = $onboardingLaunchMode")
             lifecycleScope.launch {
                 val language = withContext(Dispatchers.IO) { dm.appLanguage.first() }
                 LocaleHelper.currentLanguage = language
@@ -64,12 +70,16 @@ class MainActivity : ComponentActivity() {
         }
 
         val resolvedStartRoute = startRoute
+        val resolvedOnboardingMode = onboardingLaunchMode
 
         setContent {
             val dm = org.koin.compose.koinInject<DataStoreManager>()
             val themeMode by dm.themeMode.collectAsState(initial = "system")
             FoxyBookAppTheme(themeMode = themeMode) {
-                MainApp(startRoute = resolvedStartRoute)
+                MainApp(
+                    startRoute = resolvedStartRoute,
+                    onboardingLaunchMode = resolvedOnboardingMode
+                )
             }
         }
     }

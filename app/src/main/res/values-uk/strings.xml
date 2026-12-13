@@ -56,23 +56,112 @@
     <string name="fantasy_worlds">Fantasy</string>
     <string name="search_source_label">Застосовується до Новинок та Пошуку</string>
     <string name="search_ing">Пошук…</string>
-<<<<<<< HEAD
-=======
     <string name="search_loading_more">Завантаження…</string>
->>>>>>> d24a20e (FoxyBook v1.9)
     <string name="search_load_more">Завантажити ще</string>
+    <string name="search_header_title">Пошук</string>
+    <string name="search_header_subtitle">Знайдіть книги, авторів та жанри</string>
+    <string name="search_input_placeholder">Введіть запит…</string>
+    <string name="search_results_title">Результати пошуку</string>
+    <string name="search_filter_title">Фільтри та каталог</string>
+    <string name="search_filter_catalog">OPDS-каталог</string>
+    <string name="search_filter_type">Де шукати</string>
+    <string name="search_switch_catalog">Змінити каталог</string>
 
     <!-- Source selection -->
     <string name="source_book_source">Джерело книг</string>
 
+    <!-- OPDS Catalogs -->
+    <string name="opds_manage_title">OPDS-каталоги</string>
+    <string name="opds_manage_hint">Натисніть на каталог, щоб вибрати його основним. Можна додавати будь-які власні каталоги (HTTP і HTTPS), змінювати або видаляти наявні.</string>
+    <string name="opds_settings_summary">Усього каталогів: %d</string>
+    <string name="opds_settings_hint">Додавайте будь-які OPDS-каталоги за посиланням, змінюйте основне джерело та керуйте списком</string>
+    <string name="opds_none_selected">Каталог не вибрано</string>
+    <string name="opds_no_catalogs_title">Немає OPDS-каталогів</string>
+    <string name="opds_no_catalogs_desc">Додайте каталог за посиланням або відновіть стандартні джерела</string>
+    <string name="opds_add_catalog">Додати каталог</string>
+    <string name="opds_edit_catalog">Редагувати каталог</string>
+    <string name="opds_restore_defaults">Відновити стандартні</string>
+    <string name="opds_primary_badge">Основний</string>
+    <string name="opds_cap_search">Пошук</string>
+    <string name="opds_cap_genres">Жанри</string>
+    <string name="opds_delete_title">Видалити каталог?</string>
+    <string name="opds_delete_confirm">Видалити каталог «%s» зі списку?</string>
+    <string name="opds_url_label">Посилання на каталог (http:// або https://)</string>
+    <string name="opds_name_label">Назва (необов’язково)</string>
+    <string name="opds_name_placeholder">Визначиться автоматично</string>
+    <string name="opds_mirrors_label">Дзеркала (через кому)</string>
+    <string name="opds_show_auth">Потрібен логін і пароль</string>
+    <string name="opds_hide_auth">Приховати авторизацію</string>
+    <string name="opds_username_label">Логін</string>
+    <string name="opds_password_label">Пароль</string>
+    <string name="opds_validating">Перевіряємо каталог…</string>
+    <string name="opds_check_and_add">Перевірити й додати</string>
+    <string name="opds_search_unsupported">Каталог «%s» не підтримує пошук</string>
+
     <!-- Settings -->
     <string name="settings_title">Налаштування</string>
+    <string name="settings_subtitle">Оформлення, читання та каталоги</string>
+    <string name="settings_reading_section">Читання</string>
     <string name="settings_appearance">Оформлення</string>
     <string name="settings_theme">Тема</string>
     <string name="settings_theme_system">Системна</string>
     <string name="settings_theme_light">Світла</string>
     <string name="settings_theme_dark">Темна</string>
     <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_theme_active">(активна)</string>
+    <string name="settings_theme_amoled_desc">Чистий чорний фон</string>
+    <string name="settings_section_files">Каталоги та файли</string>
+    <string name="settings_section_community">Спільнота і про застосунок</string>
+    <string name="settings_live_preview_title">Попередній перегляд тексту</string>
+    <string name="settings_live_preview_sample">Книга — це мрія, яку ви тримаєте в руках.</string>
+    <string name="settings_feature_tour">Огляд можливостей</string>
+    <string name="settings_feature_tour_desc">Що нового та швидке налаштування</string>
+    <string name="settings_telegram_desc">Новини релізів, каталоги та спілкування</string>
+
+    <!-- Onboarding & What's New -->
+    <string name="onboarding_skip">Пропустити</string>
+    <string name="onboarding_next">Далі</string>
+    <string name="onboarding_start_reading">Почати читання</string>
+    <string name="onboarding_continue">Продовжити</string>
+    <string name="onboarding_step_of">%1$d з %2$d</string>
+    <string name="onboarding_s1_title">Уся бібліотека в кишені</string>
+    <string name="onboarding_s1_subtitle">Знаходьте, завантажуйте та читайте улюблені книги в одному застосунку</string>
+    <string name="onboarding_s1_f1_title">OPDS-каталоги</string>
+    <string name="onboarding_s1_f1_desc">Вбудовані Flibusta, CoolLib та Fantasy-Worlds, а також будь-які власні HTTP/HTTPS джерела</string>
+    <string name="onboarding_s1_f2_title">Усі популярні формати</string>
+    <string name="onboarding_s1_f2_desc">Відкривайте EPUB, FB2, MOBI та TXT напряму без конвертації</string>
+    <string name="onboarding_s1_f3_title">Зручна бібліотека</string>
+    <string name="onboarding_s1_f3_desc">Колекції, обране, статуси читання та імпорт файлів із пристрою</string>
+    <string name="onboarding_s2_title">Комфортне читання та цитати</string>
+    <string name="onboarding_s2_subtitle">Налаштуйте книгу під себе — як у найкращих читалках</string>
+    <string name="onboarding_s2_f1_title">Теми та режими</string>
+    <string name="onboarding_s2_f1_desc">Сторінки або плавна прокрутка, світла, сепія, темна й AMOLED теми</string>
+    <string name="onboarding_s2_f2_title">Цитати та кольорові виділення</string>
+    <string name="onboarding_s2_f2_desc">Виділяйте текст 5 кольорами, додавайте нотатки, теги та переходьте до цитат</string>
+    <string name="onboarding_s2_f3_title">Озвучення та пошук</string>
+    <string name="onboarding_s2_f3_desc">Вбудоване читання вголос (TTS) з таймером сну та швидкий пошук по всій книзі</string>
+    <string name="onboarding_s3_title">Швидке налаштування</string>
+    <string name="onboarding_s3_subtitle">Виберіть зручні параметри — їх завжди можна змінити в Налаштуваннях</string>
+    <string name="onboarding_s4_title">Усе готово до читання!</string>
+    <string name="onboarding_s4_subtitle">Дякуємо, що обрали FoxyBook. Приєднуйтесь до нашої спільноти в Telegram</string>
+    <string name="onboarding_tg_title">Підпишіться на Telegram-канал</string>
+    <string name="onboarding_tg_desc">Анонси оновлень, корисні поради, нові OPDS-джерела та зворотний зв\'язок з автором</string>
+    <string name="onboarding_tg_btn">Підписатися @foxybook_app</string>
+    <string name="whats_new_title">Що нового у FoxyBook v%s</string>
+    <string name="whats_new_subtitle">Список змін завантажується з GitHub Releases</string>
+    <string name="whats_new_loading">Завантажуємо список змін із GitHub…</string>
+    <string name="whats_new_error">Не вдалося завантажити опис релізу з GitHub</string>
+    <string name="whats_new_retry">Повторити</string>
+    <string name="whats_new_source_github">GitHub Releases</string>
+    <string name="whats_new_open_github">Відкрити на GitHub</string>
+    <string name="whats_new_general_section">Зміни у версії</string>
+    <string name="whats_new_empty">Для цієї версії немає детального опису змін.</string>
+    <string name="whats_new_f1_title">Цитати, закладки та маркери</string>
+    <string name="whats_new_f1_desc">Утримуйте слово в книзі, щоб виділити текст 5 контрастними кольорами, додати нотатку з тегом і відкрити колекцію цитат</string>
+    <string name="whats_new_f2_title">Тема «Сепія» та повноекранний режим</string>
+    <string name="whats_new_f2_desc">Додано теплу паперову тему, виправлено перехід у повноекранний режим і відступи під виріз екрана</string>
+    <string name="whats_new_f3_title">Оновлені налаштування та іконка</string>
+    <string name="whats_new_f3_desc">Новий картковий інтерфейс налаштувань із живим переглядом тексту та чітка адаптивна іконка для Pixel</string>
     <string name="settings_default_format">Формат за замовчуванням</string>
     <string name="settings_start_screen">Головний екран</string>
     <string name="settings_start_screen_hint">Екран, який відкриватиметься під час запуску застосунку</string>
@@ -173,6 +262,13 @@
     <string name="library_read_mark_unread">Позначити непрочитаною</string>
     <string name="library_read_badge">Прочитано</string>
     <string name="library_read_auto">Авто</string>
+    <string name="library_subtitle">Ваші книги завжди під рукою</string>
+    <string name="library_search_placeholder">Пошук у бібліотеці…</string>
+    <string name="library_search_empty_title">Книги не знайдено</string>
+    <string name="library_search_empty_subtitle">Спробуйте інший запит або скиньте пошук</string>
+    <string name="library_menu_title">Вигляд і сортування</string>
+    <string name="library_menu_view_mode">Відображення</string>
+    <string name="library_status_started">Розпочато</string>
 
     <!-- Reader -->
     <string name="reader_title">Читання</string>
@@ -186,6 +282,7 @@
     <string name="reader_chapter">Розділ %d</string>
     <string name="reader_chapter_page">Стор. %1$d/%2$d</string>
     <string name="reader_end">Кінець книги</string>
+    <string name="reader_no_content">У цій книзі не знайдено тексту для відображення</string>
     <string name="reader_previous">Попер.</string>
     <string name="reader_next">Наст.</string>
     <string name="reader_bookmarks">Закладки</string>
@@ -199,11 +296,45 @@
     <string name="reader_search_prev">Попер.</string>
     <string name="reader_search_next">Наст.</string>
     <string name="reader_search_of">%1$d з %2$d</string>
+    <string name="reader_search_current">Поточний</string>
+    <string name="reader_action_theme">Тема</string>
+    <string name="reader_action_font">Шрифт</string>
+    <string name="reader_bookmarks_and_quotes">Закладки та цитати</string>
+    <string name="reader_filter_quotes">Цитати</string>
+    <string name="reader_filter_highlights">Виділення</string>
+    <string name="reader_sel_word_left">← Слово</string>
+    <string name="reader_sel_word_right">Слово →</string>
+    <string name="reader_sel_sentence">Речення</string>
+    <string name="reader_sel_paragraph">Абзац</string>
+    <string name="reader_sel_quote">Цитата</string>
+    <string name="reader_sel_copy">Копіювати</string>
+    <string name="reader_sel_copied">Скопійовано в буфер</string>
+    <string name="reader_hl_added">Текст виділено</string>
+    <string name="reader_hl_deleted">Виділення видалено</string>
+    <string name="reader_hl_quote_saved">Цитату збережено</string>
+    <string name="reader_hl_edit_note">Нотатка і тег</string>
+    <string name="reader_hl_dialog_title">Цитата і нотатка</string>
+    <string name="reader_hl_color_label">Колір виділення</string>
+    <string name="reader_hl_no_color">Без кольору</string>
+    <string name="reader_hl_note_label">Нотатка</string>
+    <string name="reader_hl_note_hint">Додайте думку або коментар…</string>
+    <string name="reader_hl_tag_label">Тег</string>
+    <string name="reader_hl_tag_hint">Наприклад: Важливе</string>
+    <string name="reader_hl_save_to_quotes">Зберегти в колекцію цитат і закладок</string>
+    <string name="reader_tag_important">Важливе</string>
+    <string name="reader_tag_idea">Ідея</string>
+    <string name="reader_tag_quote">Цитата</string>
+    <string name="reader_tag_character">Персонаж</string>
+    <string name="quotes_collection_title">Цитати і закладки</string>
+    <string name="quotes_search_hint">Пошук за цитатами, нотатками, книгами…</string>
+    <string name="quotes_empty_title">Немає збережених цитат</string>
+    <string name="quotes_empty_subtitle">Утримуйте слово в режимі читання, щоб виділити текст або зберегти цитату</string>
 
     <!-- Reader Settings Panel -->
     <string name="reader_settings_title">Налаштування читання</string>
     <string name="reader_settings_theme_book">Тема книги</string>
     <string name="reader_settings_theme_light">Світла</string>
+    <string name="reader_settings_theme_sepia">Сепія</string>
     <string name="reader_settings_theme_dark">Темна</string>
     <string name="reader_settings_theme_system">Системна</string>
     <string name="reader_settings_tts">Озвучення книги</string>
@@ -213,15 +344,21 @@
     <string name="reader_settings_brightness">Яскравість</string>
     <string name="reader_settings_brightness_reset">Скидання</string>
     <string name="reader_settings_font">Шрифт</string>
+    <string name="reader_settings_font_size">Розмір шрифту</string>
     <string name="reader_settings_font_reset">Скидання</string>
     <string name="reader_settings_line_height">Міжрядковий</string>
     <string name="reader_settings_line_height_reset">Скидання</string>
     <string name="reader_settings_margins">Поля</string>
+    <string name="reader_settings_margins_narrow">Вузькі</string>
+    <string name="reader_settings_margins_medium">Середні</string>
+    <string name="reader_settings_margins_wide">Широкі</string>
     <string name="reader_settings_margins_reset">Скидання</string>
     <string name="reader_settings_mode">Режим</string>
+    <string name="reader_settings_reading_mode">Режим читання</string>
     <string name="reader_settings_mode_scroll">Прокрутка</string>
     <string name="reader_settings_mode_pages">Сторінки</string>
     <string name="reader_settings_progress">Відображення прогресу</string>
+    <string name="reader_settings_progress_percentage">Показувати прогрес у %</string>
     <string name="reader_settings_progress_percent">Відсотки</string>
     <string name="reader_settings_progress_counter">Лічильник</string>
 
@@ -265,6 +402,8 @@
     <string name="book_details_loading_info">Отримуємо інформацію про книгу…</string>
     <string name="book_details_loading_error">Помилка завантаження</string>
     <string name="book_details_description">Опис</string>
+    <string name="book_details_expand">Читати повністю</string>
+    <string name="book_details_collapse">Згорнути</string>
     <string name="book_details_genres">Жанри</string>
     <string name="book_details_download">Завантажити</string>
     <string name="book_details_download_btn">Завантажити книгу</string>
@@ -299,6 +438,22 @@
     <string name="new_books_loading_more">Завантаження книг…</string>
     <string name="new_books_loading_title">Завантажуємо новинки</string>
     <string name="new_books_fresh_arrivals">Свіжі надходження</string>
+    <string name="new_books_subtitle">Свіжі надходження книг</string>
+    <string name="new_books_hero_badge">Хіт тижня</string>
+    <string name="new_books_read_btn">Читати</string>
+    <string name="new_books_popular_title">Популярне</string>
+    <string name="new_books_all_books_btn">Усі книги</string>
+    <string name="new_books_all_books_title">Усі книги</string>
+    <string name="new_books_discover_title">Відкривайте більше</string>
+    <string name="new_books_discover_subtitle">Найкращі книги, нові жанри та зручний пошук</string>
+    <string name="new_books_menu_title">Меню каталогу</string>
+    <string name="new_books_menu_view_mode">Відображення списку</string>
+    <string name="new_books_menu_manage_opds">Керування OPDS-каталогами</string>
+    <string name="new_books_menu_manage_opds_desc">Додати свій каталог або змінити основний</string>
+    <string name="new_books_menu_refresh">Оновити новинки</string>
+    <string name="new_books_menu_folders">Розділи каталогу</string>
+    <string name="new_books_root_feed">Назад до стрічки новинок</string>
+    <string name="cd_filters">Меню та фільтри</string>
 
     <!-- Author -->
     <string name="author_books_title">Книги автора</string>

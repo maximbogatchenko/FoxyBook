@@ -5,20 +5,11 @@ import com.foxybook.app.core.datastore.DataStoreManager
 import com.foxybook.app.core.models.ReadingPosition
 import com.foxybook.app.features.reader.ReaderState
 import kotlinx.coroutines.CoroutineScope
-<<<<<<< HEAD
-=======
 import kotlinx.coroutines.Dispatchers
->>>>>>> d24a20e (FoxyBook v1.9)
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-<<<<<<< HEAD
-import kotlinx.coroutines.withContext
-
-import kotlinx.coroutines.flow.MutableStateFlow
-
-=======
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,14 +33,10 @@ import java.util.concurrent.atomic.AtomicLong
  * 6. Во время программного пролистывания (восстановление позиции, перевёрстка) сохранение
  *    блокируется флагом [isProgrammaticScroll], чтобы не сохранить промежуточную страницу.
  */
->>>>>>> d24a20e (FoxyBook v1.9)
 class ReadingPositionManager(
     private val bookDataRepository: BookDataRepository,
     private val dataStoreManager: DataStoreManager
 ) {
-<<<<<<< HEAD
-    private var saveJob: Job? = null
-=======
     private val writeMutex = Mutex()
     private val sequence = AtomicLong(0)
     private val writtenSequence = AtomicLong(0)
@@ -98,7 +85,6 @@ class ReadingPositionManager(
         )
 
     // ─── Scroll tracking (режим прокрутки) ───
->>>>>>> d24a20e (FoxyBook v1.9)
 
     fun trackScroll(
         percentage: Int, blockIndex: Int, scrollOffset: Int, offset: Int, state: ReaderState
@@ -112,11 +98,8 @@ class ReadingPositionManager(
         )
     }
 
-<<<<<<< HEAD
-=======
     // ─── Page tracking (режим страниц) ───
 
->>>>>>> d24a20e (FoxyBook v1.9)
     fun trackPageInfo(current: Int, total: Int, offset: Int, state: ReaderState): ReaderState {
         if (state.isLoading) return state
         return state.copy(pageCurrent = current, pageTotal = total, textOffset = offset)
@@ -145,15 +128,6 @@ class ReadingPositionManager(
         return state.copy(readingPercentage = pct)
     }
 
-<<<<<<< HEAD
-    fun debounceSave(bookId: Int, format: String, stateFlow: MutableStateFlow<ReaderState>, scope: CoroutineScope) {
-        saveJob?.cancel()
-        saveJob = scope.launch {
-            delay(500)
-            val s = stateFlow.value
-            if (bookId >= 0 && s.book != null) {
-                savePosition(bookId, format, s)
-=======
     /**
      * Немедленное сохранение — для листования страниц и смены главы.
      * Пишется в IO-потоке, не ждёт debounce, не теряет позицию при закрытии приложения.
@@ -162,12 +136,12 @@ class ReadingPositionManager(
     fun requestSaveImmediate(
         bookId: Int, format: String, state: ReaderState, scope: CoroutineScope
     ): Job {
-        if (bookId < 0 || state.book == null) return scope.launch(Dispatchers.IO) { }
+        if (bookId < 0 || state.book == null || state.isLoading) return scope.launch(Dispatchers.IO) { }
         val pending = PendingSave(
             sequence.incrementAndGet(), bookId, format,
             toPosition(bookId, format, state), state.readingPercentage
         )
-        return scope.launch(Dispatchers.IO) { write(pending) }
+        return scope.launch(Dispatchers.IO + NonCancellable) { write(pending) }
     }
 
     /**
@@ -182,28 +156,12 @@ class ReadingPositionManager(
         scrollDebounceJob = scope.launch {
             delay(300)
             val s = stateFlow.value
-            if (bookId >= 0 && s.book != null) {
+            if (bookId >= 0 && s.book != null && !s.isLoading) {
                 requestSaveImmediate(bookId, format, s, scope)
->>>>>>> d24a20e (FoxyBook v1.9)
             }
         }
     }
 
-<<<<<<< HEAD
-    fun savePositionNow(bookId: Int, format: String, stateFlow: MutableStateFlow<ReaderState>, saveScope: CoroutineScope) {
-        if (bookId < 0) return
-        saveJob?.cancel()
-        saveJob = saveScope.launch(NonCancellable) {
-            val s = stateFlow.value
-            if (s.book != null) {
-                savePosition(bookId, format, s)
-            }
-        }
-    }
-
-    suspend fun savePosition(bookId: Int, format: String, state: ReaderState) {
-        val pos = ReadingPosition(
-=======
     /**
      * Немедленное сохранение при выходе с экрана / очистке ViewModel.
      * Работает под NonCancellable, чтобы пережить отмену saveScope и очистку ViewModel.
@@ -214,7 +172,7 @@ class ReadingPositionManager(
     ) {
         if (bookId < 0) return
         val s = stateFlow.value
-        if (s.book == null) return
+        if (s.book == null || s.isLoading || !s.positionRestored) return
         scrollDebounceJob?.cancel()
         val pending = PendingSave(
             sequence.incrementAndGet(), bookId, format,
@@ -248,7 +206,6 @@ class ReadingPositionManager(
 
     private fun toPosition(bookId: Int, format: String, state: ReaderState): ReadingPosition =
         ReadingPosition(
->>>>>>> d24a20e (FoxyBook v1.9)
             bookId = bookId,
             format = format,
             chapterIndex = state.currentChapter,
@@ -258,16 +215,6 @@ class ReadingPositionManager(
             textOffset = state.textOffset,
             lastUpdated = System.currentTimeMillis()
         )
-<<<<<<< HEAD
-        bookDataRepository.saveReadingPosition(pos)
-        bookDataRepository.updateLastReadDate(bookId, format)
-        bookDataRepository.updateReadingProgress(bookId, format, state.readingPercentage)
-    }
-
-    fun stopSaveJob() {
-        saveJob?.cancel()
-        saveJob = null
-=======
 
     private fun snapshotOfState(position: ReadingPosition, progress: Int): PositionSnapshot =
         PositionSnapshot(
@@ -278,6 +225,5 @@ class ReadingPositionManager(
     fun stopSaveJob() {
         scrollDebounceJob?.cancel()
         scrollDebounceJob = null
->>>>>>> d24a20e (FoxyBook v1.9)
     }
 }

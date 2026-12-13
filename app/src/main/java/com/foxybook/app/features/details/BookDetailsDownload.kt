@@ -57,6 +57,7 @@ import androidx.core.content.FileProvider
 import com.foxybook.app.core.models.BookFormat
 import com.foxybook.app.core.models.DownloadProgress
 import com.foxybook.app.core.models.DownloadStatus
+import com.foxybook.app.ui.theme.FoxyTheme
 import java.io.File
 
 // ─── Single Download Button (main download section) ──────────────
@@ -68,53 +69,118 @@ fun SingleDownloadButton(
     onReadBook: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val foxy = FoxyTheme.colors
     val selectedFormat = state.selectedFormat
     val progress = state.downloads[selectedFormat] ?: DownloadProgress()
 
-    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = foxy.cardBackground,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, foxy.cardBorder)
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.book_details_format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = stringResource(R.string.book_details_format),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Spacer(Modifier.weight(1f))
-                Text(selectedFormat.name.uppercase(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = selectedFormat.name.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             // Format selector dropdown
             var expandedFormats by remember { mutableStateOf(false) }
-            FormatSelector(state = state, expandedFormats = expandedFormats, onToggle = { expandedFormats = !expandedFormats }, onDismiss = { expandedFormats = false },
-                onSelect = { viewModel.onEvent(BookDetailsEvent.SelectFormat(it)); expandedFormats = false })
+            FormatSelector(
+                state = state,
+                expandedFormats = expandedFormats,
+                onToggle = { expandedFormats = !expandedFormats },
+                onDismiss = { expandedFormats = false },
+                onSelect = { viewModel.onEvent(BookDetailsEvent.SelectFormat(it)); expandedFormats = false }
+            )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Action button
             when (progress.status) {
                 DownloadStatus.IDLE, DownloadStatus.ERROR -> {
-                    Button(onClick = { viewModel.onEvent(BookDetailsEvent.DownloadPrimary) }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) { Icon(Icons.Default.Download, null, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.book_details_download_btn), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                    if (progress.status == DownloadStatus.ERROR) { Spacer(Modifier.height(8.dp)); Text(progress.error ?: stringResource(R.string.settings_download_error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth()) }
+                    Button(
+                        onClick = { viewModel.onEvent(BookDetailsEvent.DownloadPrimary) },
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.book_details_download_btn),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (progress.status == DownloadStatus.ERROR) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = progress.error ?: stringResource(R.string.settings_download_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
                 DownloadStatus.DOWNLOADING -> {
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.primary)
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(12.dp))
-                            Text(if (progress.percent < 0) stringResource(R.string.book_details_downloading) else stringResource(R.string.book_details_downloading_progress, progress.percent), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = if (progress.percent < 0) stringResource(R.string.book_details_downloading) else stringResource(R.string.book_details_downloading_progress, progress.percent),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(progress = { if (progress.percent >= 0) progress.percent / 100f else 0f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.primaryContainer)
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { if (progress.percent >= 0) progress.percent / 100f else 0f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = foxy.chipBorder
+                        )
                     }
                 }
                 DownloadStatus.DOWNLOADED -> {
-                    Button(onClick = {
-                        if (selectedFormat.isNativelySupported()) onReadBook(progress.filePath, selectedFormat.extension)
-                        else openBookExternally(context, progress.filePath, selectedFormat.mimeType)
-                    }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-                    ) { Icon(Icons.AutoMirrored.Filled.MenuBook, null, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.book_details_read), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            if (selectedFormat.isNativelySupported()) onReadBook(progress.filePath, selectedFormat.extension)
+                            else openBookExternally(context, progress.filePath, selectedFormat.mimeType)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.book_details_read),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -126,18 +192,25 @@ fun SingleDownloadButton(
 @Composable
 private fun FormatSelector(state: BookDetailsState, expandedFormats: Boolean, onToggle: () -> Unit, onDismiss: () -> Unit, onSelect: (BookFormat) -> Unit) {
     val selectedFormat = state.selectedFormat
+    val foxy = FoxyTheme.colors
     Box {
-        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).clickable(onClick = onToggle).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                    Text(selectedFormat.name.take(2).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        androidx.compose.material3.Surface(
+            onClick = onToggle,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = foxy.chipBackground,
+            border = BorderStroke(1.dp, foxy.chipBorder)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(foxy.accentSoft), contentAlignment = Alignment.Center) {
+                    Text(selectedFormat.name.take(2).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(selectedFormat.name.uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(selectedFormat.name.uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     Text(stringResource(formatDescriptionRes(selectedFormat)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (state.downloads[selectedFormat]?.status == DownloadStatus.DOWNLOADED) { Text("✓", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(end = 4.dp)) }
+                if (state.downloads[selectedFormat]?.status == DownloadStatus.DOWNLOADED) { Text("✓", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 4.dp)) }
                 Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
             }
         }
@@ -145,9 +218,9 @@ private fun FormatSelector(state: BookDetailsState, expandedFormats: Boolean, on
             state.availableFormats.forEachIndexed { index, format ->
                 val isDownloaded = state.downloads[format]?.status == DownloadStatus.DOWNLOADED
                 val isSelected = format == selectedFormat
-                Row(modifier = Modifier.fillMaxWidth().clickable { onSelect(format) }.background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        Text(format.name.take(2).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.fillMaxWidth().clickable { onSelect(format) }.background(if (isSelected) foxy.accentSoft else Color.Transparent).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(if (isSelected) foxy.accentSoft else foxy.chipBackground), contentAlignment = Alignment.Center) {
+                        Text(format.name.take(2).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
@@ -155,13 +228,13 @@ private fun FormatSelector(state: BookDetailsState, expandedFormats: Boolean, on
                         Text(stringResource(formatDescriptionRes(format)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (isDownloaded) {
-                        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                            Text(stringResource(R.string.book_details_downloaded_label), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary)
+                        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(foxy.accentSoft).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Text(stringResource(R.string.book_details_downloaded_label), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     if (isSelected) { Spacer(Modifier.width(8.dp)); Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }
                 }
-                if (index < state.availableFormats.lastIndex) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                if (index < state.availableFormats.lastIndex) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = foxy.cardBorder)
             }
         }
     }

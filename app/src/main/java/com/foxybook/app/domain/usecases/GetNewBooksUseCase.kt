@@ -18,4 +18,8 @@ class GetNewBooksUseCase(
     suspend fun nextPage(url: String): NewBooksPage {
         return repository.getNewBooksNextPage(url)
     }
+
+    suspend fun browseFeed(url: String): NewBooksPage {
+        return repository.browseCatalogFeed(url)
+    }
 }

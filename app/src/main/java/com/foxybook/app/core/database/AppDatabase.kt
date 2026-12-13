@@ -13,9 +13,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BookmarkEntity::class,
         ReadingPositionEntity::class,
         BookCollectionEntity::class,
-        BookCollectionEntryEntity::class
+        BookCollectionEntryEntity::class,
+        TextHighlightEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun readingPositionDao(): ReadingPositionDao
     abstract fun bookCollectionDao(): BookCollectionDao
     abstract fun bookCollectionEntryDao(): BookCollectionEntryDao
+    abstract fun textHighlightDao(): TextHighlightDao
 
     companion object {
         @Volatile
@@ -112,8 +114,41 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Ручная отметка чтения поверх автоматической (прогресс + дата открытия).
-                // ALTER TABLE ... ADD COLUMN с DEFAULT поддерживается всеми версиями SQLite.
+                // ALTER TABLE ... ADD COLUMN с DEFAULT поддерживается всеми верями SQLite.
                 db.execSQL("ALTER TABLE library_books ADD COLUMN readState TEXT NOT NULL DEFAULT 'AUTO'")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS text_highlights (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        bookId INTEGER NOT NULL,
+                        bookTitle TEXT NOT NULL DEFAULT '',
+                        bookAuthor TEXT NOT NULL DEFAULT '',
+                        bookFormat TEXT NOT NULL DEFAULT '',
+                        bookFilePath TEXT NOT NULL DEFAULT '',
+                        chapterIndex INTEGER NOT NULL,
+                        chapterTitle TEXT NOT NULL DEFAULT '',
+                        blockIndex INTEGER NOT NULL,
+                        startChar INTEGER NOT NULL,
+                        endChar INTEGER NOT NULL,
+                        selectedText TEXT NOT NULL,
+                        color TEXT NOT NULL DEFAULT 'YELLOW',
+                        note TEXT NOT NULL DEFAULT '',
+                        tag TEXT NOT NULL DEFAULT '',
+                        isQuoteBookmark INTEGER NOT NULL DEFAULT 0,
+                        pageIndex INTEGER NOT NULL DEFAULT 0,
+                        scrollPosition INTEGER NOT NULL DEFAULT 0,
+                        scrollOffset INTEGER NOT NULL DEFAULT 0,
+                        textOffset INTEGER NOT NULL DEFAULT 0,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                """)
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_text_highlights_bookId ON text_highlights (bookId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_text_highlights_createdAt ON text_highlights (createdAt)")
             }
         }
 
@@ -151,7 +186,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "foxybook.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

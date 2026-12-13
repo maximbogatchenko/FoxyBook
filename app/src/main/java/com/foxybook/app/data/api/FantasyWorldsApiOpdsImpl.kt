@@ -39,35 +39,13 @@ class FantasyWorldsApiOpdsImpl(
     private companion object {
         const val TAG = "FANTASY_WORLDS_OPDS"
         const val MAX_RETRIES = 3
-<<<<<<< HEAD
-        const val ALL_RESULTS = Int.MAX_VALUE
-        const val MAX_AUTHORS_TO_CRAWL = 3
-        const val MAX_SEQ_PAGES = 15
-
-        @Volatile
-        private var seriesCache: Map<String, List<Series>>? = null
-        @Volatile
-        private var isCacheBuilding = false
-        private val cacheLock = Any()
-=======
         const val PAGE_LIMIT = 50
         const val MAX_RESULT_PAGES = 3
->>>>>>> d24a20e (FoxyBook v1.9)
     }
 
     private val client = networkClient.client
     private val downloadClient = networkClient.downloadClient
     private val baseUrl: String get() = networkClient.getBaseUrl()
-<<<<<<< HEAD
-    private val searchBookCache = mutableMapOf<String, List<Book>>()
-override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatchers.IO) {
-        val url = "$baseUrl/opds/last"
-        Log.d(TAG, "getNewBooks | $url")
-        val xml = fetchXml(url)
-        val books = parseOpdsBooks(xml, limit.coerceAtMost(50))
-        Log.d(TAG, "getNewBooks | found=${books.size}")
-        books.distinctBy { it.id }
-=======
 
     private val parser = OpdsParser(
         baseUrlProvider = { networkClient.getBaseUrl() },
@@ -81,7 +59,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
     override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatchers.IO) {
         val page = parser.fetchBookPageWithNav("$baseUrl/opds/last", limit.coerceAtMost(PAGE_LIMIT))
         page.items.distinctBy { it.id }
->>>>>>> d24a20e (FoxyBook v1.9)
     }
 
     override suspend fun getNewBooksFirstPage(): NewBooksPage = withContext(Dispatchers.IO) {
@@ -99,55 +76,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
         NewBooksPage(books, if (books.isEmpty()) null else saneNextPageUrl(url, page.nextUrl))
     }
 
-<<<<<<< HEAD
-    override suspend fun searchBooks(query: String, limit: Int): SearchPage<Book> = withContext(Dispatchers.IO) {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val effectiveLimit = limit.coerceAtLeast(50)
-
-        // Сначала пробуем стандартный OPDS search endpoint (с <link rel="next">)
-        val url = "$baseUrl/opds/search?searchType=books&searchTerm=$encoded"
-        Log.d(TAG, "searchBooks | $url")
-
-        var xml: String? = null
-        var allBooks: List<Book> = emptyList()
-        var books: List<Book> = emptyList()
-
-        try {
-            xml = fetchXml(url)
-            allBooks = parseOpdsBooks(xml, effectiveLimit)
-            books = allBooks.distinctBy { it.id }
-        } catch (e: Exception) {
-            Log.w(TAG, "searchBooks | primary endpoint failed: ${e.message}")
-        }
-
-        // Если не нашло (ошибка или пустой результат) — пробуем альтернативный endpoint
-        if (books.isEmpty()) {
-            val fallbackUrl = "$baseUrl/opdssearch?searchType=books&q=$encoded"
-            Log.d(TAG, "searchBooks | fallback → $fallbackUrl")
-            try {
-                xml = fetchXml(fallbackUrl)
-                allBooks = parseOpdsBooks(xml, effectiveLimit)
-                books = allBooks.distinctBy { it.id }
-            } catch (e: Exception) {
-                Log.w(TAG, "searchBooks | fallback also failed: ${e.message}")
-            }
-        }
-
-        val nextUrl = if (books.isNotEmpty() && xml != null) parseNextLink(xml!!).let { if (it.isNotBlank()) it else null } else null
-        Log.d(TAG, "searchBooks | found=${books.size}, next=$nextUrl")
-        SearchPage(books, nextUrl)
-    }
-
-    override suspend fun searchBooksNextPage(url: String, limit: Int): SearchPage<Book> = withContext(Dispatchers.IO) {
-        Log.d(TAG, "searchBooksNextPage | $url")
-        val xml = fetchXml(url)
-        val allBooks = parseOpdsBooks(xml, limit.coerceAtLeast(50))
-        val books = allBooks.distinctBy { it.id }
-        val nextUrl = if (books.isNotEmpty()) parseNextLink(xml).let { if (it.isNotBlank()) it else null } else null
-        Log.d(TAG, "searchBooksNextPage | found=${books.size}, next=$nextUrl")
-        SearchPage(books, nextUrl)
-    }
-=======
     /**
      * Номер страницы из адреса. У этого каталога `/opds/last/N` — это именно
      * страница, а не смещение: на живой выдаче `/opds/last` и `/opds/last/1`
@@ -172,7 +100,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
     // ═══════════════════════════════════════════════════════════════
     //  Поиск
     // ═══════════════════════════════════════════════════════════════
->>>>>>> d24a20e (FoxyBook v1.9)
 
     private fun encode(query: String) = URLEncoder.encode(query, "UTF-8")
 
@@ -265,100 +192,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
     }
 
     // ═══════════════════════════════════════════════════════════════
-<<<<<<< HEAD
-    //  Series cache — загружаем все серии один раз в память
-    // ═══════════════════════════════════════════════════════════════
-
-    private suspend fun ensureSeriesCache() {
-        if (seriesCache != null || isCacheBuilding) return
-        synchronized(cacheLock) {
-            if (seriesCache != null || isCacheBuilding) return
-            isCacheBuilding = true
-        }
-
-        Log.d(TAG, "ensureSeriesCache | building series cache...")
-        val startTime = System.currentTimeMillis()
-        val cache = mutableMapOf<String, MutableList<Series>>()
-        var currentUrl = "$baseUrl/opds/sequences"
-        var pageCount = 0
-        val seenUrls = mutableSetOf<String>()
-
-        try {
-            while (currentUrl.isNotBlank() && pageCount < 200) {
-                if (currentUrl in seenUrls) break
-                seenUrls.add(currentUrl)
-
-                val xml = try {
-                    fetchXml(currentUrl)
-                } catch (e: Exception) {
-                    Log.w(TAG, "ensureSeriesCache | page $pageCount: ${e.message}")
-                    break
-                }
-
-                val series = parseOpdsSequences(xml, ALL_RESULTS)
-                for (s in series) {
-                    val key = s.seriesTitle.trim().lowercase()
-                        .replace(Regex("""[.,!?;:'\"«»()\[\]{}–—]"""), "")
-                    cache.getOrPut(key) { mutableListOf() }.add(s)
-                }
-
-                pageCount++
-                currentUrl = parseNextLink(xml)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "ensureSeriesCache | error: ${e.message}")
-        }
-
-        val elapsed = System.currentTimeMillis() - startTime
-        Log.d(TAG, "ensureSeriesCache | done: ${cache.size} titles, ${pageCount} pages, ${elapsed}ms")
-
-        synchronized(cacheLock) {
-            seriesCache = cache
-            isCacheBuilding = false
-        }
-    }
-
-    override suspend fun searchBySeries(query: String, limit: Int): SearchPage<Series> = withContext(Dispatchers.IO) {
-        val cleanQuery = query.trim().lowercase()
-            .replace(Regex("""[.,!?;:'\"«»()\[\]{}]"""), "")
-        val allSeries = mutableListOf<Series>()
-        val encoded = URLEncoder.encode(query, "UTF-8")
-
-        // 0. Сначала пробуем кеш всех серий
-        ensureSeriesCache()
-        val cache = seriesCache
-        if (cache != null) {
-            val cached = cache.filterKeys { it.contains(cleanQuery) }.values.flatten()
-            if (cached.isNotEmpty()) {
-                val result = cached.distinctBy { it.seriesId }
-                Log.d(TAG, "searchBySeries | cache hit: ${result.size} series")
-                return@withContext SearchPage(result, null)
-            }
-        }
-
-        Log.d(TAG, "searchBySeries | cache miss, trying API search...")
-
-        val bookUrl = "$baseUrl/opds/search?searchType=books&searchTerm=$encoded"
-        Log.d(TAG, "searchBySeries | books → $bookUrl")
-        val bookPages = fetchAllPages(bookUrl)
-        for (xml in bookPages) {
-            allSeries.addAll(parseOpdsSeriesFromBooks(xml, limit))
-        }
-
-        val authorIds = mutableListOf<String>()
-        for (xml in bookPages) {
-            authorIds.addAll(parseOpdsAuthorIdsFromBooks(xml, Int.MAX_VALUE))
-        }
-        authorIds.distinct().take(5).chunked(2).forEach { batch ->
-            coroutineScope {
-                batch.map { id ->
-                    async {
-                        try {
-                            fetchAllPages("$baseUrl/opds/authorsequences/$id").flatMap { parseOpdsSeries(it, limit) }
-                        } catch (e: Exception) { emptyList() }
-                    }
-                }.forEach { allSeries.addAll(it.await()) }
-=======
     //  Серии
     // ═══════════════════════════════════════════════════════════════
 
@@ -381,7 +214,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
             } catch (e: Exception) {
                 Log.w(TAG, "searchBySeries | failed: ${e.message}")
                 return@withContext SearchPage(emptyList())
->>>>>>> d24a20e (FoxyBook v1.9)
             }
             val matches = page.series.filter {
                 parser.normalizeTitle(it.seriesTitle).contains(normalized)
@@ -390,21 +222,7 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
             SearchPage(matches.distinctBy { it.seriesId }.take(limit), null)
         }
 
-<<<<<<< HEAD
-        val filtered = allSeries.filter {
-            it.seriesTitle.trim().lowercase()
-                .replace(Regex("""[.,!?;:'\"«»()\[\]{}]"""), "")
-                .contains(cleanQuery)
-        }.distinctBy { it.seriesId }
-
-        Log.d(TAG, "searchBySeries | found=${filtered.size}")
-        SearchPage(filtered, null)
-    }
-
-    override suspend fun searchBySeriesNextPage(url: String, limit: Int): SearchPage<Series> = withContext(Dispatchers.IO) {
-=======
     override suspend fun searchBySeriesNextPage(url: String, limit: Int): SearchPage<Series> =
->>>>>>> d24a20e (FoxyBook v1.9)
         SearchPage(emptyList())
 
     /** Книги серии: у Fantasy-worlds это `/opds/series/id{N}`, а не `/opds/sequencebooks/N`. */
@@ -421,18 +239,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
     //  Жанры: клиентская фильтрация по book genres
     // ═══════════════════════════════════════════════════════════════
 
-<<<<<<< HEAD
-    override suspend fun searchByGenre(query: String, limit: Int): SearchPage<Book> = withContext(Dispatchers.IO) {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val cleanQuery = query.trim().lowercase()
-            .replace(Regex("""[.,!?;:'\"«»()\[\]{}]"""), "")
-        val url = "$baseUrl/opdssearch?searchType=books&q=$encoded"
-        Log.d(TAG, "searchByGenre | $url")
-        val xml = fetchXml(url)
-        val allBooks = parseOpdsBooks(xml, limit)
-        val filtered = allBooks.filter { book ->
-            book.genres.any { it.lowercase().contains(cleanQuery) }
-=======
     override suspend fun searchByGenre(query: String, limit: Int): SearchPage<Book> =
         withContext(Dispatchers.IO) {
             val normalized = parser.normalizeTitle(query)
@@ -452,19 +258,8 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
             }
             Log.d(TAG, "searchByGenre | found=${filtered.size} from ${page.items.size}")
             SearchPage(filtered.distinctBy { it.id }, null)
->>>>>>> d24a20e (FoxyBook v1.9)
         }
 
-<<<<<<< HEAD
-    override suspend fun searchByGenreNextPage(url: String, limit: Int): SearchPage<Book> = withContext(Dispatchers.IO) {
-        val xml = fetchXml(url)
-        val allBooks = parseOpdsBooks(xml, limit)
-        val searchTerm = Regex("""[?&]q=([^&]+)""").find(url)?.groupValues?.get(1) ?: ""
-        val cleanQuery = java.net.URLDecoder.decode(searchTerm, "UTF-8").lowercase()
-            .replace(Regex("""[.,!?;:'\"«»()\[\]{}]"""), "")
-        val filtered = allBooks.filter { book ->
-            book.genres.any { it.lowercase().contains(cleanQuery) }
-=======
     override suspend fun searchByGenreNextPage(url: String, limit: Int): SearchPage<Book> =
         withContext(Dispatchers.IO) {
             val page = try {
@@ -481,7 +276,6 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
                 book.genres.any { parser.normalizeTitle(it).contains(normalized) }
             }
             SearchPage(filtered.distinctBy { it.id }, null)
->>>>>>> d24a20e (FoxyBook v1.9)
         }
 
     // ═══════════════════════════════════════════════════════════════
@@ -599,19 +393,8 @@ override suspend fun getNewBooks(limit: Int): List<Book> = withContext(Dispatche
                     if (text.isNotBlank()) parts.add(text)
                     current = current.nextSibling()
                 }
-<<<<<<< HEAD
-                val raw = parts.joinToString(" ")
-                    .replace(Regex("<[^>]+>"), " ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .take(500)
-                if (raw.isNotBlank() && !raw.startsWith("отсутствует")) {
-                    append(raw.take(500))
-                }
-=======
                 val raw = parts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
                 if (raw.isNotBlank() && !raw.startsWith("отсутствует")) append(raw.take(500))
->>>>>>> d24a20e (FoxyBook v1.9)
             }
             if (isEmpty()) {
                 doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()

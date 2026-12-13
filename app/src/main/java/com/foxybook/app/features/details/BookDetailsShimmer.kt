@@ -91,8 +91,10 @@ fun BookLoadingAnimation() {
         animationSpec = infiniteRepeatable(animation = tween(1400, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "dots")
     val dots = ".".repeat(dotsCount.toInt().coerceIn(0, 4))
 
-    Box(modifier = Modifier.fillMaxSize().background(Brush.radialGradient(
-        colors = listOf(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f), MaterialTheme.colorScheme.surface), radius = 800f)),
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

@@ -9,7 +9,7 @@ import com.foxybook.app.core.models.Book
 import com.foxybook.app.core.models.BookFormat
 import com.foxybook.app.core.models.BookInfo
 import com.foxybook.app.core.models.BookDetailsUiState
-import com.foxybook.app.core.models.BookSource
+import com.foxybook.app.core.models.CatalogPresetType
 import com.foxybook.app.core.models.ReadingPosition
 import com.foxybook.app.core.models.Bookmark
 import com.foxybook.app.core.models.DownloadProgress
@@ -127,17 +127,19 @@ class BookDetailsViewModel(
                 // Даже если получили только частичную информацию — используем её с initialData
                 val finalInfo = if (info != null) {
                     info.copy(
-                        title = initialData?.title ?: info.title,
-                        author = initialData?.author ?: info.author,
-                        coverUrl = initialData?.coverUrl ?: info.coverUrl,
-                        description = info.description.ifBlank { initialData?.description ?: "" }
+                        title = initialData?.title?.takeIf { it.isNotBlank() } ?: info.title,
+                        author = initialData?.author?.takeIf { it.isNotBlank() } ?: info.author,
+                        coverUrl = initialData?.coverUrl?.takeIf { it.isNotBlank() } ?: info.coverUrl,
+                        description = info.description.ifBlank { initialData?.description ?: "" },
+                        downloadLinks = info.downloadLinks.ifEmpty { initialData?.downloadLinks ?: emptyMap() }
                     )
                 } else {
                     initialData?.let { d ->
                         BookInfo(
                             id = d.id, title = d.title, author = d.author,
                             description = d.description, genres = emptyList(),
-                            coverUrl = d.coverUrl, availableFormats = d.formats
+                            coverUrl = d.coverUrl, availableFormats = d.formats,
+                            downloadLinks = d.downloadLinks
                         )
                     }
                 }
@@ -302,9 +304,13 @@ class BookDetailsViewModel(
             return
         }
 
-        // Fallback: пробуем скачать форматы по очереди
-        // Показываем только основные форматы, которые поддерживает Flibusta
-        val probableFormats = listOf(BookFormat.FB2, BookFormat.EPUB, BookFormat.MOBI)
+        // Fallback: для Flibusta/Fantasy-Worlds пробуем основные форматы; для кастомного OPDS
+        // показываем только реально объявленные в ленте ссылки.
+        val probableFormats = if (networkProvider.activeCatalog?.presetType == CatalogPresetType.GENERIC_OPDS) {
+            emptyList()
+        } else {
+            listOf(BookFormat.FB2, BookFormat.EPUB, BookFormat.MOBI)
+        }
         val preferred = preferredFormat(probableFormats, defaultExt)
         _state.update {
             it.copy(

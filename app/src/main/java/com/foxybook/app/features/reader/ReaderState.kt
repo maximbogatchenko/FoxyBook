@@ -3,13 +3,17 @@ package com.foxybook.app.features.reader
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import com.foxybook.app.core.models.Bookmark
+import com.foxybook.app.core.models.HighlightColor
+import com.foxybook.app.core.models.ParsedBook
 import com.foxybook.app.core.models.ReaderMode
 import com.foxybook.app.core.models.ReaderSettings
-import com.foxybook.app.core.models.ParsedBook
+import com.foxybook.app.core.models.ReaderTheme
+import com.foxybook.app.core.models.TextHighlight
 import com.foxybook.app.core.reader.ContentBlock
 import com.foxybook.app.core.reader.TextPaginator
-import com.foxybook.app.core.tts.VoiceInfo
 import com.foxybook.app.core.tts.EngineInfo
+import com.foxybook.app.core.tts.VoiceInfo
+import com.foxybook.app.features.reader.manager.InitialReaderTarget
 
 data class SearchResult(
     val text: String,
@@ -18,6 +22,28 @@ data class SearchResult(
     val matchStart: Int,
     val matchEnd: Int,
     val chapterTitle: String = ""
+)
+
+data class ActiveTextSelection(
+    val chapterIndex: Int,
+    val blockIndex: Int,
+    val startChar: Int,
+    val endChar: Int,
+    val selectedText: String,
+    val blockFullText: String
+)
+
+data class HighlightEditorState(
+    val existingHighlightId: String? = null,
+    val chapterIndex: Int,
+    val blockIndex: Int,
+    val startChar: Int,
+    val endChar: Int,
+    val selectedText: String,
+    val color: HighlightColor = HighlightColor.YELLOW,
+    val note: String = "",
+    val tag: String = "",
+    val isQuoteBookmark: Boolean = true
 )
 
 data class ReaderState(
@@ -48,12 +74,19 @@ data class ReaderState(
     val error: String? = null,
     val settings: ReaderSettings = ReaderSettings(),
     val bookmarks: List<Bookmark> = emptyList(),
+    val highlights: List<TextHighlight> = emptyList(),
     val showSettings: Boolean = false,
     val showChapters: Boolean = false,
     val showBookmarks: Boolean = false,
     val isImmersive: Boolean = false,
     val positionRestored: Boolean = false,
     val lastPositionRestoreTrigger: Long = 0L,
+
+    // Selection & Quotes
+    val activeSelection: ActiveTextSelection? = null,
+    val activeHighlightForEdit: TextHighlight? = null,
+    val highlightEditor: HighlightEditorState? = null,
+    val showHighlightEditor: Boolean = false,
 
     // Pagination version
     val paginationVersion: Int = 0,
@@ -90,7 +123,13 @@ data class ReaderState(
 )
 
 sealed interface ReaderEvent {
-    data class LoadBook(val filePath: String, val bookId: Int, val format: String) : ReaderEvent
+    data class LoadBook(
+        val filePath: String,
+        val bookId: Int,
+        val format: String,
+        val initialTarget: InitialReaderTarget? = null
+    ) : ReaderEvent
+
     data class ChapterChanged(val index: Int, val resetPosition: Boolean = true) : ReaderEvent
     data class ScrollProgress(val percentage: Int, val blockIndex: Int, val scrollOffset: Int, val offset: Int) : ReaderEvent
     data class PageInfo(val current: Int, val total: Int, val offset: Int) : ReaderEvent
@@ -102,7 +141,7 @@ sealed interface ReaderEvent {
     data class MarginsChanged(val margins: Int) : ReaderEvent
     data class ReaderModeChanged(val mode: ReaderMode) : ReaderEvent
     data object ToggleProgressDisplay : ReaderEvent
-    data class ReaderThemeChanged(val theme: com.foxybook.app.core.models.ReaderTheme) : ReaderEvent
+    data class ReaderThemeChanged(val theme: ReaderTheme) : ReaderEvent
     data object ToggleSettings : ReaderEvent
     data object ToggleChapters : ReaderEvent
     data object ToggleBookmarks : ReaderEvent
@@ -110,6 +149,33 @@ sealed interface ReaderEvent {
     data class AddBookmark(val preview: String) : ReaderEvent
     data class RemoveBookmark(val bookmark: Bookmark) : ReaderEvent
     data class GoToBookmark(val bookmark: Bookmark) : ReaderEvent
+
+    // Text selection, Highlights & Quotes
+    data class SelectTextRange(
+        val chapterIndex: Int,
+        val blockIndex: Int,
+        val startChar: Int,
+        val endChar: Int
+    ) : ReaderEvent
+    data object ClearTextSelection : ReaderEvent
+    data object ExpandSelectionSentence : ReaderEvent
+    data object ExpandSelectionParagraph : ReaderEvent
+    data object ExpandSelectionWordLeft : ReaderEvent
+    data object ExpandSelectionWordRight : ReaderEvent
+    data class ApplyHighlightColor(val color: HighlightColor) : ReaderEvent
+    data object OpenQuoteEditorFromSelection : ReaderEvent
+    data class SelectExistingHighlight(val highlight: TextHighlight) : ReaderEvent
+    data class ChangeExistingHighlightColor(val highlight: TextHighlight, val color: HighlightColor) : ReaderEvent
+    data class OpenQuoteEditorForHighlight(val highlight: TextHighlight) : ReaderEvent
+    data class SaveHighlightEditor(
+        val color: HighlightColor,
+        val note: String,
+        val tag: String,
+        val isQuoteBookmark: Boolean
+    ) : ReaderEvent
+    data object DismissHighlightEditor : ReaderEvent
+    data class DeleteHighlight(val highlight: TextHighlight) : ReaderEvent
+    data class GoToHighlight(val highlight: TextHighlight) : ReaderEvent
 
     // TTS
     data object ToggleTtsControls : ReaderEvent

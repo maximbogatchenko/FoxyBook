@@ -21,6 +21,7 @@ class EpubParser(private val context: Context? = null) {
     }
 
     // Cache the temp file copy so content:// URIs aren't re-copied for every chapter
+    private val cacheLock = Any()
     private var cachedBookUri: Uri? = null
     private var cachedBookFile: File? = null
 
@@ -28,26 +29,28 @@ class EpubParser(private val context: Context? = null) {
         Log.d(TAG, "getFileFromUri: uri=$uri, scheme=${uri.scheme}")
         if (uri.scheme == "file") return uri.path?.let { File(it) }
 
-        // Return cached copy if still loading the same book
-        if (uri == cachedBookUri && cachedBookFile?.exists() == true) {
-            Log.d(TAG, "getFileFromUri: Using cached temp file")
-            return cachedBookFile
-        }
+        return synchronized(cacheLock) {
+            // Return cached copy if still loading the same book
+            if (uri == cachedBookUri && cachedBookFile?.exists() == true) {
+                Log.d(TAG, "getFileFromUri: Using cached temp file")
+                return@synchronized cachedBookFile
+            }
 
-        // New book — delete old temp file, cache the new one
-        cachedBookFile?.delete()
-        cachedBookUri = null
-        cachedBookFile = null
+            // New book — delete old temp file, cache the new one
+            cachedBookFile?.delete()
+            cachedBookUri = null
+            cachedBookFile = null
 
-        val temp = UriUtils.copyUriToTempFile(context, uri, "temp_epub_${System.currentTimeMillis()}.epub")
-        if (temp == null) {
-            Log.e(TAG, "getFileFromUri: Failed to copy URI to temp file")
-        } else {
-            Log.d(TAG, "getFileFromUri: Successfully copied to ${temp.absolutePath}, size=${temp.length()}")
-            cachedBookUri = uri
-            cachedBookFile = temp
+            val temp = UriUtils.copyUriToTempFile(context, uri, "temp_epub_${System.currentTimeMillis()}.epub")
+            if (temp == null) {
+                Log.e(TAG, "getFileFromUri: Failed to copy URI to temp file")
+            } else {
+                Log.d(TAG, "getFileFromUri: Successfully copied to ${temp.absolutePath}, size=${temp.length()}")
+                cachedBookUri = uri
+                cachedBookFile = temp
+            }
+            temp
         }
-        return temp
     }
 
     /**
@@ -96,12 +99,15 @@ class EpubParser(private val context: Context? = null) {
      */
     fun loadChapterContent(context: Context, uri: Uri, href: String, bookId: Int = 0): String {
         val file = getFileFromUri(context, uri) ?: return ""
+        val cleanHref = href.substringBefore('#')
         var zip: ZipFile? = null
         return try {
             zip = ZipFile(file)
-            val html = zip.readEntry(href) ?: return ""
+            val html = zip.readEntry(cleanHref)
+                ?: zip.readEntry(cleanHref.trimStart('/'))
+                ?: return ""
 
-            val chapterDir = href.substringBeforeLast("/", "")
+            val chapterDir = cleanHref.substringBeforeLast("/", "")
             val imageMap = buildImageMapForChapter(zip, html, chapterDir, bookId)
 
             val processedHtml = replaceImageSrc(html, imageMap, chapterDir)
@@ -120,14 +126,14 @@ class EpubParser(private val context: Context? = null) {
      * Returns the cached temp file for this URI if one exists (from a prior parse() call).
      * Avoids re-copying the file for cover extraction.
      */
-    fun getCachedFileForUri(uri: Uri): File? {
-        return if (uri == cachedBookUri && cachedBookFile?.exists() == true) cachedBookFile else null
+    fun getCachedFileForUri(uri: Uri): File? = synchronized(cacheLock) {
+        if (uri == cachedBookUri && cachedBookFile?.exists() == true) cachedBookFile else null
     }
 
     /**
      * Clears the cached temp file. Call when done reading a book.
      */
-    fun clearCache() {
+    fun clearCache() = synchronized(cacheLock) {
         cachedBookFile?.delete()
         cachedBookFile = null
         cachedBookUri = null

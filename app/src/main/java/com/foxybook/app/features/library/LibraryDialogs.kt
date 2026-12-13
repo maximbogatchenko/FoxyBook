@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.foxybook.app.core.models.LibraryBook
+import com.foxybook.app.ui.theme.FoxyTheme
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -147,14 +148,19 @@ fun BookDetailsDialog(book: LibraryBook, onDismiss: () -> Unit, onOpenCover: (St
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(R.string.library_added_date, dateFormat.format(Date(book.downloadDate))), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)), shape = RoundedCornerShape(12.dp)) {
+                val foxy = FoxyTheme.colors
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = foxy.cardBackground),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, foxy.cardBorder),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
                     Column(modifier = Modifier.padding(12.dp).fillMaxWidth()) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.library_progress), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                             Text("${if (book.lastReadDate > 0) book.readingProgress else 0}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(progress = { (book.readingProgress.coerceIn(0, 100) / 100f) }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.primaryContainer)
+                        LinearProgressIndicator(progress = { (book.readingProgress.coerceIn(0, 100) / 100f) }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = MaterialTheme.colorScheme.primary, trackColor = foxy.chipBorder)
                         if (book.lastReadDate > 0) { Spacer(Modifier.height(6.dp)); Text(stringResource(R.string.library_last_read, dateFormat.format(Date(book.lastReadDate))), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }

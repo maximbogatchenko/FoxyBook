@@ -103,4 +103,36 @@ class RestoreAnchorTest {
         )
         assertEquals(1, findRestoreIndex(duplicated, chapterIndex = 1, offset = 0, savedIndexInChapter = 0))
     }
+
+    @Test
+    fun `empty chapter falls forward to next non-empty chapter`() {
+        val items = listOf(
+            RestoreAnchor(chapterIndex = 0, offset = 0, indexInChapter = 0),
+            RestoreAnchor(chapterIndex = 2, offset = 0, indexInChapter = 0)
+        )
+        assertEquals(
+            1,
+            findRestoreIndexOrNearest(items, chapterIndex = 1, offset = 0, savedIndexInChapter = 0, chapterKnownEmpty = true)
+        )
+    }
+
+    @Test
+    fun `trailing empty chapter falls back to previous non-empty chapter`() {
+        val items = listOf(
+            RestoreAnchor(chapterIndex = 0, offset = 0, indexInChapter = 0),
+            RestoreAnchor(chapterIndex = 1, offset = 0, indexInChapter = 0)
+        )
+        assertEquals(
+            1,
+            findRestoreIndexOrNearest(items, chapterIndex = 3, offset = 0, savedIndexInChapter = 0, chapterKnownEmpty = true)
+        )
+    }
+
+    @Test
+    fun `chapter not yet loaded still returns minus one`() {
+        assertEquals(
+            -1,
+            findRestoreIndexOrNearest(pages, chapterIndex = 99, offset = 0, savedIndexInChapter = 0, chapterKnownEmpty = false)
+        )
+    }
 }

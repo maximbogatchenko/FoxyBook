@@ -56,23 +56,112 @@
     <string name="fantasy_worlds">Fantasy</string>
     <string name="search_source_label">Applies to New Books and Search</string>
     <string name="search_ing">Searching…</string>
-<<<<<<< HEAD
-=======
     <string name="search_loading_more">Loading…</string>
->>>>>>> d24a20e (FoxyBook v1.9)
     <string name="search_load_more">Load more</string>
+    <string name="search_header_title">Search</string>
+    <string name="search_header_subtitle">Find books, authors, and genres</string>
+    <string name="search_input_placeholder">Enter a query…</string>
+    <string name="search_results_title">Search results</string>
+    <string name="search_filter_title">Filters &amp; catalog</string>
+    <string name="search_filter_catalog">OPDS catalog</string>
+    <string name="search_filter_type">Search in</string>
+    <string name="search_switch_catalog">Switch catalog</string>
 
     <!-- Source selection -->
     <string name="source_book_source">Book source</string>
 
+    <!-- OPDS Catalogs -->
+    <string name="opds_manage_title">OPDS Catalogs</string>
+    <string name="opds_manage_hint">Tap a catalog to set it as primary. You can add any custom OPDS catalogs (HTTP or HTTPS), edit or delete existing ones.</string>
+    <string name="opds_settings_summary">Total catalogs: %d</string>
+    <string name="opds_settings_hint">Add any OPDS catalog by URL, switch the primary source and manage your list</string>
+    <string name="opds_none_selected">No catalog selected</string>
+    <string name="opds_no_catalogs_title">No OPDS catalogs</string>
+    <string name="opds_no_catalogs_desc">Add a catalog by URL or restore the built-in sources</string>
+    <string name="opds_add_catalog">Add catalog</string>
+    <string name="opds_edit_catalog">Edit catalog</string>
+    <string name="opds_restore_defaults">Restore defaults</string>
+    <string name="opds_primary_badge">Primary</string>
+    <string name="opds_cap_search">Search</string>
+    <string name="opds_cap_genres">Genres</string>
+    <string name="opds_delete_title">Delete catalog?</string>
+    <string name="opds_delete_confirm">Remove "%s" from the list?</string>
+    <string name="opds_url_label">Catalog URL (http:// or https://)</string>
+    <string name="opds_name_label">Name (optional)</string>
+    <string name="opds_name_placeholder">Auto-detected from feed</string>
+    <string name="opds_mirrors_label">Mirrors (comma-separated)</string>
+    <string name="opds_show_auth">Authentication required</string>
+    <string name="opds_hide_auth">Hide authentication</string>
+    <string name="opds_username_label">Username</string>
+    <string name="opds_password_label">Password</string>
+    <string name="opds_validating">Checking catalog…</string>
+    <string name="opds_check_and_add">Check and add</string>
+    <string name="opds_search_unsupported">Catalog "%s" does not support search</string>
+
     <!-- Settings -->
     <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Appearance, reading, and catalogs</string>
+    <string name="settings_reading_section">Reading</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_theme_active">(active)</string>
+    <string name="settings_theme_amoled_desc">Pure black background</string>
+    <string name="settings_section_files">Catalogs &amp; files</string>
+    <string name="settings_section_community">Community &amp; about</string>
+    <string name="settings_live_preview_title">Text preview</string>
+    <string name="settings_live_preview_sample">A book is a dream that you hold in your hand.</string>
+    <string name="settings_feature_tour">Feature tour</string>
+    <string name="settings_feature_tour_desc">What\'s new and quick setup</string>
+    <string name="settings_telegram_desc">Release news, catalogs &amp; community</string>
+
+    <!-- Onboarding & What's New -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_start_reading">Start reading</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_step_of">%1$d of %2$d</string>
+    <string name="onboarding_s1_title">Your whole library in pocket</string>
+    <string name="onboarding_s1_subtitle">Discover, download and read your favorite books in one app</string>
+    <string name="onboarding_s1_f1_title">OPDS catalogs</string>
+    <string name="onboarding_s1_f1_desc">Built-in Flibusta, CoolLib and Fantasy-Worlds plus any custom HTTP/HTTPS feeds</string>
+    <string name="onboarding_s1_f2_title">Popular e-book formats</string>
+    <string name="onboarding_s1_f2_desc">Open EPUB, FB2, MOBI and TXT natively without conversion</string>
+    <string name="onboarding_s1_f3_title">Smart library</string>
+    <string name="onboarding_s1_f3_desc">Collections, favorites, reading progress shelves and local file import</string>
+    <string name="onboarding_s2_title">Comfortable reading &amp; quotes</string>
+    <string name="onboarding_s2_subtitle">Customize your reading space just the way you like</string>
+    <string name="onboarding_s2_f1_title">Themes &amp; reading modes</string>
+    <string name="onboarding_s2_f1_desc">Page or smooth scroll modes; Light, Sepia, Dark and AMOLED themes</string>
+    <string name="onboarding_s2_f2_title">Quotes &amp; color highlights</string>
+    <string name="onboarding_s2_f2_desc">Highlight passages in 5 contrast-aware colors, add notes, tags and browse your quotes</string>
+    <string name="onboarding_s2_f3_title">Text-to-speech &amp; search</string>
+    <string name="onboarding_s2_f3_desc">Read aloud with sleep timer and instant full-book search</string>
+    <string name="onboarding_s3_title">Quick setup</string>
+    <string name="onboarding_s3_subtitle">Pick your preferences — you can always adjust them in Settings</string>
+    <string name="onboarding_s4_title">All set to read!</string>
+    <string name="onboarding_s4_subtitle">Thanks for choosing FoxyBook. Join our Telegram channel for updates</string>
+    <string name="onboarding_tg_title">Subscribe to our Telegram channel</string>
+    <string name="onboarding_tg_desc">Release announcements, reading tips, new OPDS sources and direct feedback</string>
+    <string name="onboarding_tg_btn">Join @foxybook_app</string>
+    <string name="whats_new_title">What\'s new in FoxyBook v%s</string>
+    <string name="whats_new_subtitle">Release notes fetched from GitHub Releases</string>
+    <string name="whats_new_loading">Loading release notes from GitHub…</string>
+    <string name="whats_new_error">Could not load release notes from GitHub</string>
+    <string name="whats_new_retry">Retry</string>
+    <string name="whats_new_source_github">GitHub Releases</string>
+    <string name="whats_new_open_github">Open on GitHub</string>
+    <string name="whats_new_general_section">Release changes</string>
+    <string name="whats_new_empty">No detailed release notes were provided for this version.</string>
+    <string name="whats_new_f1_title">Quotes, bookmarks &amp; highlights</string>
+    <string name="whats_new_f1_desc">Long-press any word while reading to highlight in 5 colors, attach notes/tags and browse all quotes</string>
+    <string name="whats_new_f2_title">Sepia theme &amp; fullscreen fixes</string>
+    <string name="whats_new_f2_desc">Added warm Sepia paper theme, fixed fullscreen tap toggling and display cutout insets</string>
+    <string name="whats_new_f3_title">Redesigned Settings &amp; Pixel icon</string>
+    <string name="whats_new_f3_desc">Card-based Settings with live typography preview and crisp adaptive/monochrome Pixel icon</string>
     <string name="settings_default_format">Default format</string>
     <string name="settings_start_screen">Start screen</string>
     <string name="settings_start_screen_hint">The screen that opens when the app is launched</string>
@@ -173,6 +262,13 @@
     <string name="library_read_mark_unread">Mark as unread</string>
     <string name="library_read_badge">Finished</string>
     <string name="library_read_auto">Auto</string>
+    <string name="library_subtitle">Your books always at hand</string>
+    <string name="library_search_placeholder">Search in library…</string>
+    <string name="library_search_empty_title">No matching books</string>
+    <string name="library_search_empty_subtitle">Try a different query or clear search</string>
+    <string name="library_menu_title">View &amp; sorting</string>
+    <string name="library_menu_view_mode">Layout</string>
+    <string name="library_status_started">Started</string>
 
     <!-- Reader -->
     <string name="reader_title">Reading</string>
@@ -186,6 +282,7 @@
     <string name="reader_chapter">Chapter %d</string>
     <string name="reader_chapter_page">Page %1$d/%2$d</string>
     <string name="reader_end">End of book</string>
+    <string name="reader_no_content">No readable text was found in this book</string>
     <string name="reader_previous">Prev.</string>
     <string name="reader_next">Next</string>
     <string name="reader_bookmarks">Bookmarks</string>
@@ -199,11 +296,45 @@
     <string name="reader_search_prev">Prev</string>
     <string name="reader_search_next">Next</string>
     <string name="reader_search_of">%1$d of %2$d</string>
+    <string name="reader_search_current">Current</string>
+    <string name="reader_action_theme">Theme</string>
+    <string name="reader_action_font">Font</string>
+    <string name="reader_bookmarks_and_quotes">Bookmarks &amp; Quotes</string>
+    <string name="reader_filter_quotes">Quotes</string>
+    <string name="reader_filter_highlights">Highlights</string>
+    <string name="reader_sel_word_left">← Word</string>
+    <string name="reader_sel_word_right">Word →</string>
+    <string name="reader_sel_sentence">Sentence</string>
+    <string name="reader_sel_paragraph">Paragraph</string>
+    <string name="reader_sel_quote">Quote</string>
+    <string name="reader_sel_copy">Copy</string>
+    <string name="reader_sel_copied">Copied to clipboard</string>
+    <string name="reader_hl_added">Text highlighted</string>
+    <string name="reader_hl_deleted">Highlight removed</string>
+    <string name="reader_hl_quote_saved">Quote saved</string>
+    <string name="reader_hl_edit_note">Note &amp; tag</string>
+    <string name="reader_hl_dialog_title">Quote &amp; note</string>
+    <string name="reader_hl_color_label">Highlight color</string>
+    <string name="reader_hl_no_color">No color</string>
+    <string name="reader_hl_note_label">Note</string>
+    <string name="reader_hl_note_hint">Add a thought or comment…</string>
+    <string name="reader_hl_tag_label">Tag</string>
+    <string name="reader_hl_tag_hint">e.g. Important</string>
+    <string name="reader_hl_save_to_quotes">Save to Quotes &amp; Bookmarks collection</string>
+    <string name="reader_tag_important">Important</string>
+    <string name="reader_tag_idea">Idea</string>
+    <string name="reader_tag_quote">Quote</string>
+    <string name="reader_tag_character">Character</string>
+    <string name="quotes_collection_title">Quotes &amp; Bookmarks</string>
+    <string name="quotes_search_hint">Search quotes, notes, books…</string>
+    <string name="quotes_empty_title">No saved quotes yet</string>
+    <string name="quotes_empty_subtitle">Long-press a word while reading to highlight text or save a quote</string>
 
     <!-- Reader Settings Panel -->
     <string name="reader_settings_title">Reading settings</string>
     <string name="reader_settings_theme_book">Book theme</string>
     <string name="reader_settings_theme_light">Light</string>
+    <string name="reader_settings_theme_sepia">Sepia</string>
     <string name="reader_settings_theme_dark">Dark</string>
     <string name="reader_settings_theme_system">System</string>
     <string name="reader_settings_tts">Text-to-speech</string>
@@ -213,15 +344,21 @@
     <string name="reader_settings_brightness">Brightness</string>
     <string name="reader_settings_brightness_reset">Reset</string>
     <string name="reader_settings_font">Font size</string>
+    <string name="reader_settings_font_size">Font size</string>
     <string name="reader_settings_font_reset">Reset</string>
     <string name="reader_settings_line_height">Line height</string>
     <string name="reader_settings_line_height_reset">Reset</string>
     <string name="reader_settings_margins">Margins</string>
+    <string name="reader_settings_margins_narrow">Narrow</string>
+    <string name="reader_settings_margins_medium">Medium</string>
+    <string name="reader_settings_margins_wide">Wide</string>
     <string name="reader_settings_margins_reset">Reset</string>
     <string name="reader_settings_mode">Mode</string>
+    <string name="reader_settings_reading_mode">Reading mode</string>
     <string name="reader_settings_mode_scroll">Scroll</string>
     <string name="reader_settings_mode_pages">Pages</string>
     <string name="reader_settings_progress">Progress display</string>
+    <string name="reader_settings_progress_percentage">Show progress in %</string>
     <string name="reader_settings_progress_percent">Percent</string>
     <string name="reader_settings_progress_counter">Counter</string>
 
@@ -265,6 +402,8 @@
     <string name="book_details_loading_info">Getting book info…</string>
     <string name="book_details_loading_error">Error loading</string>
     <string name="book_details_description">Description</string>
+    <string name="book_details_expand">Read more</string>
+    <string name="book_details_collapse">Show less</string>
     <string name="book_details_genres">Genres</string>
     <string name="book_details_download">Download</string>
     <string name="book_details_download_btn">Download book</string>
@@ -299,6 +438,22 @@
     <string name="new_books_loading_more">Loading books…</string>
     <string name="new_books_loading_title">Loading new books</string>
     <string name="new_books_fresh_arrivals">Fresh arrivals</string>
+    <string name="new_books_subtitle">Fresh book arrivals</string>
+    <string name="new_books_hero_badge">Pick of the week</string>
+    <string name="new_books_read_btn">Read</string>
+    <string name="new_books_popular_title">Popular</string>
+    <string name="new_books_all_books_btn">All books</string>
+    <string name="new_books_all_books_title">All books</string>
+    <string name="new_books_discover_title">Discover more</string>
+    <string name="new_books_discover_subtitle">Top books, new genres, and convenient search</string>
+    <string name="new_books_menu_title">Catalog menu</string>
+    <string name="new_books_menu_view_mode">List layout</string>
+    <string name="new_books_menu_manage_opds">Manage OPDS catalogs</string>
+    <string name="new_books_menu_manage_opds_desc">Add custom catalog or switch primary source</string>
+    <string name="new_books_menu_refresh">Refresh arrivals</string>
+    <string name="new_books_menu_folders">Catalog sections</string>
+    <string name="new_books_root_feed">Back to new arrivals</string>
+    <string name="cd_filters">Menu and filters</string>
 
     <!-- Author -->
     <string name="author_books_title">Author\'s books</string>

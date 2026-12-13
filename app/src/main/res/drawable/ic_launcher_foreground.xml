@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft drop shadow under the open book (comfortably inside 66dp safe zone) -->
+    <path
+        android:fillColor="#38000000"
+        android:pathData="M33,42 C39.5,39.6 46.8,40.2 52,43.2 L52,73.5 C46.8,70.5 39.5,70.2 33,73 Z" />
+    <path
+        android:fillColor="#38000000"
+        android:pathData="M56.2,41.8 L67.2,33.5 L67.2,61.8 L56.2,70 Z" />
+    <path
+        android:fillColor="#38000000"
+        android:pathData="M70.5,41.2 L75,43.4 L75,73 C68.5,70.2 61.2,70.5 55.2,73.8 L55.2,70.4 C60.8,67.8 66.2,67.4 70.5,69 Z" />
+
+    <!-- Left page -->
+    <path
+        android:fillColor="#FDECE2"
+        android:pathData="M33,40 C39.5,37.6 46.8,38.2 52,41.2 L52,71.5 C46.8,68.5 39.5,68.2 33,71 Z" />
+
+    <!-- Turning right page -->
+    <path
+        android:fillColor="#FFF6F0"
+        android:pathData="M56.2,39.8 L67.2,31.5 L67.2,59.8 L56.2,68 Z" />
+
+    <!-- Right outer page / cover frame -->
+    <path
+        android:fillColor="#FDECE2"
+        android:pathData="M70.5,39.2 L75,41.4 L75,71 C68.5,68.2 61.2,68.5 55.2,71.8 L55.2,68.4 C60.8,65.8 66.2,65.4 70.5,67 Z" />
+</vector>

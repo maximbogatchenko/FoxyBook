@@ -14,6 +14,9 @@ interface LibraryBookDao {
     @Query("SELECT * FROM library_books WHERE id = :bookId")
     fun getBooksById(bookId: Int): Flow<List<LibraryBookEntity>>
 
+    @Query("SELECT COUNT(*) FROM library_books WHERE id = :bookId")
+    suspend fun countByBookId(bookId: Int): Int
+
     @Query("SELECT filePath FROM library_books")
     suspend fun getAllFilePaths(): List<String>
 
@@ -108,4 +111,22 @@ interface BookCollectionEntryDao {
 
     @Query("DELETE FROM book_collection_entries WHERE bookId = :bookId AND format = :format")
     suspend fun deleteByBook(bookId: Int, format: String)
+}
+
+@Dao
+interface TextHighlightDao {
+    @Query("SELECT * FROM text_highlights WHERE bookId = :bookId ORDER BY chapterIndex ASC, blockIndex ASC, startChar ASC")
+    fun getHighlightsForBook(bookId: Int): Flow<List<TextHighlightEntity>>
+
+    @Query("SELECT * FROM text_highlights ORDER BY createdAt DESC")
+    fun getAllHighlights(): Flow<List<TextHighlightEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(highlight: TextHighlightEntity)
+
+    @Query("DELETE FROM text_highlights WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM text_highlights WHERE bookId = :bookId")
+    suspend fun deleteByBook(bookId: Int)
 }

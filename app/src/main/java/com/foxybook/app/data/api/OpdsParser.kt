@@ -2,68 +2,13 @@ package com.foxybook.app.data.api
 
 import com.foxybook.app.core.models.Author
 import com.foxybook.app.core.models.Book
-<<<<<<< HEAD
-import com.foxybook.app.core.models.BookGenre
-import com.foxybook.app.core.models.BookInfo
-=======
->>>>>>> d24a20e (FoxyBook v1.9)
+import com.foxybook.app.core.models.OpdsNavItem
 import com.foxybook.app.core.models.Series
 import com.foxybook.app.core.utils.XmlUtils
 import org.xmlpull.v1.XmlPullParser
+import java.net.URI
 
 /**
-<<<<<<< HEAD
- * Shared OPDS parser extracted from FlibustaApiOpdsImpl and FantasyWorldsApiOpdsImpl.
- *
- * Contains all pure OPDS/XML parsing logic that was duplicated ~700 lines across the two files.
- * Each API implementation creates an instance with its own [baseUrlProvider] and [fetchFn].
- *
- * Thread-safe: all methods are stateless — they parse input and return results without mutation.
- */
-class OpdsParser(
-    private val baseUrlProvider: () -> String,
-    private val fetchFn: (String) -> String
-) {
-    private val resolvedBaseUrl: String get() = baseUrlProvider()
-    fun getBaseUrl(): String = resolvedBaseUrl
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Genre navigation entries (OPDS catalog)
-    // ═══════════════════════════════════════════════════════════════
-
-    data class GenreNavEntry(
-        val name: String,
-        val url: String
-    )
-
-    /**
-     * Парсит любой навигационный OPDS-фид: достаёт title + href из каждого entry.
-     * Подходит для /opds/genres (список жанров) и /opds/genres/Фантастика (поджанры).
-     */
-    fun parseNavEntries(xml: String): List<GenreNavEntry> {
-        val entries = mutableListOf<GenreNavEntry>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-        var inEntry = false
-        var title: String? = null
-        var linkHref: String? = null
-
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    when (name) {
-                        "entry" -> { title = null; linkHref = null; inEntry = true }
-                        "title" -> if (inEntry) title = parser.nextText()
-                        "link" -> {
-                            if (inEntry && linkHref == null) {
-                                val href = parser.getAttributeValue(null, "href")
-                                // Берём первую ссылку (alternate по умолчанию),
-                                // пропускаем rel="search", rel="start", rel="up", rel="next"
-                                val rel = parser.getAttributeValue(null, "rel") ?: ""
-                                if (href != null && rel !in listOf("search", "start", "up", "next", "self")) {
-                                    linkHref = if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
-=======
  * Общий разбор OPDS/Atom для всех каталогов (Flibusta, CoolLib, Fantasy-worlds).
  *
  * Каждая страница разбирается ровно один раз: [parseFeedPage] за один проход
@@ -104,6 +49,7 @@ class OpdsParser(
         val RE_PUNCTUATION = Regex("""[.,!?;:'\"«»()\[\]{}–—]""")
         val RE_YEAR_PREFIX = Regex("""^[Гг]од издани[яе].*$""")
         val RE_BOOK_SLASH = Regex("""/book/(\d+)""")
+        val RE_EBOOKS_OPDS = Regex("""/(?:ebooks|ebook|books|book)/(\d+)\.(?:opds|xml|atom)(?:\?.*)?$""", RegexOption.IGNORE_CASE)
         val RE_TRAILING_ID = Regex("""[:/](\d{3,})$""")
 
         val KNOWN_FORMATS = listOf("epub", "fb2", "mobi", "txt", "pdf")
@@ -114,13 +60,65 @@ class OpdsParser(
 
     /** Каталоги отдают относительные href — приводим их к абсолютным. */
     fun absolute(href: String): String =
-        if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
+        if (href.startsWith("http://") || href.startsWith("https://")) href else "$resolvedBaseUrl$href"
+
+    /**
+     * Разрешает [href] с учётом адреса текущего фида [feedUrl] (по RFC 3986):
+     * поддерживает полные URL, root-relative `/opds/...` и path-relative `page/2`.
+     */
+    fun resolveUrl(href: String, feedUrl: String? = null): String {
+        val trimmed = href.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("data:", ignoreCase = true)) return trimmed
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+        if (!feedUrl.isNullOrBlank()) {
+            try {
+                // OpenSearch-шаблоны содержат {searchTerms}, а URI.resolve отвергает фигурные скобки
+                val safeHref = trimmed.replace("{", "__LCURL__").replace("}", "__RCURL__")
+                val resolved = URI(feedUrl).resolve(safeHref).toString()
+                    .replace("__LCURL__", "{")
+                    .replace("__RCURL__", "}")
+                if (resolved.startsWith("http://") || resolved.startsWith("https://")) {
+                    return resolved
+                }
+            } catch (_: Exception) {
+                // Фоллбек на склейку с origin ниже
+            }
+            if (trimmed.startsWith("/")) {
+                val origin = runCatching {
+                    val u = URI(feedUrl)
+                    if (u.port > 0) "${u.scheme}://${u.host}:${u.port}" else "${u.scheme}://${u.host}"
+                }.getOrNull()
+                if (!origin.isNullOrBlank()) return "$origin$trimmed"
+            }
+        }
+        if (trimmed.startsWith("/")) return "$resolvedBaseUrl$trimmed"
+        return "$resolvedBaseUrl/$trimmed"
+    }
 
     /** Страница фида: элементы + ссылка на следующую страницу. */
     data class FeedPage<T>(val items: List<T>, val nextUrl: String?)
 
     /** Навигационная запись (жанр, буква алфавитного индекса). */
     data class GenreNavEntry(val name: String, val url: String)
+
+    data class SearchLink(val href: String, val type: String)
+
+    data class NavEntryMeta(val name: String, val url: String, val rel: String)
+
+    data class FeedMetadata(
+        val title: String?,
+        val searchLinks: List<SearchLink>,
+        val sortNewLink: String?,
+        val navEntries: List<NavEntryMeta>,
+        val hasBooks: Boolean
+    )
+
+    data class GenericFeedPage(
+        val books: List<Book>,
+        val navEntries: List<OpdsNavItem>,
+        val nextUrl: String?
+    )
 
     private data class SequenceIds(val id: String, val authorId: String?)
 
@@ -146,7 +144,10 @@ class OpdsParser(
         authors: MutableList<Author> = mutableListOf(),
         series: MutableList<Series> = mutableListOf(),
         navEntries: MutableList<GenreNavEntry> = mutableListOf(),
-        bookAuthors: MutableList<Pair<String, String>> = mutableListOf()
+        bookAuthors: MutableList<Pair<String, String>> = mutableListOf(),
+        feedUrl: String? = null,
+        catalogId: String = "",
+        allowGenericIds: Boolean = false
     ): String? {
         val parser = XmlUtils.createParser(xml)
         var eventType = parser.eventType
@@ -165,8 +166,11 @@ class OpdsParser(
         val authorNames = mutableListOf<String>()
         val genres = mutableListOf<String>()
         val formats = mutableListOf<String>()
+        val downloadLinks = linkedMapOf<String, String>()
+        val downloadLinkPriority = mutableMapOf<String, Int>()
         val bookSeries = linkedMapOf<String, Series>()
         var navHref: String? = null
+        var detailsHref: String? = null
         val entryAuthorPairs = mutableListOf<Pair<String, String>>()
         var pendingAuthorName: String? = null
 
@@ -184,8 +188,11 @@ class OpdsParser(
             authorNames.clear()
             genres.clear()
             formats.clear()
+            downloadLinks.clear()
+            downloadLinkPriority.clear()
             bookSeries.clear()
             navHref = null
+            detailsHref = null
             entryAuthorPairs.clear()
             pendingAuthorName = null
         }
@@ -193,6 +200,22 @@ class OpdsParser(
         fun addFormat(raw: String) {
             val ext = raw.trim().trimEnd('/').substringAfterLast('/').lowercase()
             if (ext in KNOWN_FORMATS && ext !in formats) formats.add(ext)
+        }
+
+        fun addAcquisitionLink(href: String, mimeType: String?, rel: String) {
+            val ext = detectBookFormat(href, mimeType) ?: return
+            if (ext !in formats) formats.add(ext)
+            val resolved = resolveUrl(href, feedUrl)
+            val priority = when {
+                rel.contains("open-access") -> 3
+                rel == "http://opds-spec.org/acquisition" -> 2
+                else -> 1
+            }
+            val currentPriority = downloadLinkPriority[ext] ?: 0
+            if (priority >= currentPriority) {
+                downloadLinks[ext] = resolved
+                downloadLinkPriority[ext] = priority
+            }
         }
 
         fun addBookSeries(seriesId: String, href: String, linkTitle: String?) {
@@ -204,7 +227,7 @@ class OpdsParser(
             bookSeries[seriesId] = Series(
                 seriesId = seriesId,
                 seriesTitle = cleanTitle,
-                seriesUrl = absolute(href),
+                seriesUrl = resolveUrl(href, feedUrl),
             )
         }
 
@@ -214,21 +237,29 @@ class OpdsParser(
                 when (name) {
                     "link" -> {
                         val rel = parser.getAttributeValue(null, "rel").orEmpty()
+                        val type = parser.getAttributeValue(null, "type")
                         val href = parser.getAttributeValue(null, "href")
                         if (href != null) {
                             when {
                                 rel == "next" -> {
-                                    if (nextUrl == null) nextUrl = absolute(href)
+                                    if (nextUrl == null) nextUrl = resolveUrl(href, feedUrl)
                                 }
 
                                 !inEntry -> Unit
 
                                 rel == "http://opds-spec.org/image" ||
                                     rel == "http://opds-spec.org/image/thumbnail" -> {
-                                    if (coverUrl == null) coverUrl = absolute(href)
+                                    if (coverUrl == null) coverUrl = resolveUrl(href, feedUrl)
                                 }
 
-                                rel == "http://opds-spec.org/acquisition/open-access" -> addFormat(href)
+                                rel == "http://opds-spec.org/acquisition/open-access" -> {
+                                    addFormat(href)
+                                    addAcquisitionLink(href, type, rel)
+                                }
+
+                                rel.startsWith("http://opds-spec.org/acquisition") -> {
+                                    addAcquisitionLink(href, type, rel)
+                                }
 
                                 rel == "related" -> {
                                     RE_SEQUENCE_BOOKS.find(href)?.let {
@@ -256,24 +287,16 @@ class OpdsParser(
                                     if (authorIdValue == null) {
                                         RE_AUTHOR_PATH.find(href)?.let { authorIdValue = it.groupValues[1] }
                                     }
-                                    if (navHref == null && (rel.isEmpty() || rel == "alternate")) {
+                                    if (rel == "alternate" && detailsHref == null) {
+                                        detailsHref = href
+                                    }
+                                    if (navHref == null && (rel.isEmpty() || rel == "alternate" || rel == "subsection" || rel == "http://opds-spec.org/sort/new")) {
                                         navHref = href
                                     }
->>>>>>> d24a20e (FoxyBook v1.9)
                                 }
                             }
                         }
                     }
-<<<<<<< HEAD
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry") {
-                        inEntry = false
-                        if (title != null && linkHref != null) {
-                            entries.add(GenreNavEntry(title!!, linkHref!!))
-                        }
-                    }
-=======
 
                     "entry" -> resetEntry()
 
@@ -333,7 +356,7 @@ class OpdsParser(
                     }
 
                     "content", "summary" -> if (inEntry) {
-                        val raw = parser.nextText()
+                        val raw = readElementText(parser)
                         itemCount = RE_ALL_DIGITS.find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
                         description = stripHtmlAndTruncate(raw)
                     }
@@ -342,20 +365,44 @@ class OpdsParser(
                 inEntry = false
                 val entryTitle = title
                 val entryIdText = entryId.orEmpty()
-                val bookId = idFromLink ?: idFromEntryTag
+                val numericBookId = idFromLink ?: idFromEntryTag
+                val resolvedNavHref = navHref?.let { resolveUrl(it, feedUrl) }.orEmpty()
+                val isLinkedBookStub = allowGenericIds && downloadLinks.isEmpty() && (
+                    RE_EBOOKS_OPDS.containsMatchIn(resolvedNavHref) ||
+                        RE_EBOOKS_OPDS.containsMatchIn(entryIdText)
+                    )
+                val isGenericBook = allowGenericIds && (downloadLinks.isNotEmpty() || isLinkedBookStub)
+                val bookId = numericBookId ?: if (isGenericBook && !entryTitle.isNullOrBlank()) {
+                    val seed = "$catalogId|${entryIdText.ifBlank { resolvedNavHref.ifBlank { detailsHref ?: entryTitle } }}"
+                    stableBookId(seed)
+                } else null
+                val effectiveHasBook = hasBookId || isGenericBook
 
-                if (bookId != null && hasBookId && !entryTitle.isNullOrBlank() && books.size < limit) {
+                if (bookId != null && effectiveHasBook && !entryTitle.isNullOrBlank() && books.size < limit) {
+                    val resolvedCover = coverUrl?.takeUnless { it.startsWith("data:", ignoreCase = true) }.orEmpty()
+                    val resolvedAuthor = authorNames.joinToString(", ").ifBlank {
+                        if (isLinkedBookStub && description.isNotBlank() && description.length <= 80 && !description.contains('\n')) {
+                            description
+                        } else {
+                            "Unknown Author"
+                        }
+                    }
+                    val resolvedDetailsUrl = detailsHref?.let { resolveUrl(it, feedUrl) }
+                        ?: if (isLinkedBookStub) resolvedNavHref else ""
                     books.add(
                         Book(
                             id = bookId,
                             title = entryTitle,
-                            author = authorNames.joinToString(", ").ifBlank { "Unknown Author" },
-                            link = "/b/$bookId",
+                            author = resolvedAuthor,
+                            link = if (numericBookId != null) "/b/$bookId" else (detailsHref ?: resolvedNavHref),
                             sendLink = "/send/$bookId",
-                            coverUrl = coverUrl.orEmpty(),
+                            coverUrl = resolvedCover,
                             genres = genres.toList(),
-                            description = description,
+                            description = if (isLinkedBookStub && resolvedAuthor == description) "" else description,
                             formats = formats.toList(),
+                            downloadLinks = downloadLinks.toMap(),
+                            detailsUrl = resolvedDetailsUrl,
+                            catalogId = catalogId
                         )
                     )
                     for ((name, authorId) in entryAuthorPairs) {
@@ -433,17 +480,14 @@ class OpdsParser(
                 if (href != null && bookId == null && resolvedAuthorId == null &&
                     seq == null && !entryTitle.isNullOrBlank() && navEntries.size < limit
                 ) {
-                    val absoluteHref = absolute(href)
+                    val absoluteHref = resolveUrl(href, feedUrl)
                     if (navEntries.none { it.url == absoluteHref }) {
                         navEntries.add(GenreNavEntry(entryTitle, absoluteHref))
                     }
->>>>>>> d24a20e (FoxyBook v1.9)
                 }
             }
             eventType = parser.next()
         }
-<<<<<<< HEAD
-=======
         return nextUrl
     }
 
@@ -455,33 +499,10 @@ class OpdsParser(
     fun parseNavEntries(xml: String): List<GenreNavEntry> {
         val entries = mutableListOf<GenreNavEntry>()
         parseFeedPage(xml, limit = Int.MAX_VALUE, navEntries = entries)
->>>>>>> d24a20e (FoxyBook v1.9)
         return entries
     }
 
     // ═══════════════════════════════════════════════════════════════
-<<<<<<< HEAD
-    //  Pagination — follow <link rel="next">
-    // ═══════════════════════════════════════════════════════════════
-
-    fun fetchAllPages(url: String, maxPages: Int = 5): List<String> {
-        val pages = mutableListOf<String>()
-        var currentUrl = url
-        val seenUrls = mutableSetOf<String>()
-        var pageCount = 0
-        while (currentUrl.isNotBlank() && pageCount < maxPages) {
-            if (currentUrl in seenUrls) break
-            seenUrls.add(currentUrl)
-            val xml = fetchXml(currentUrl)
-            pages.add(xml)
-            pageCount++
-            currentUrl = parseNextLink(xml)
-        }
-        return pages
-    }
-
-    fun parseNextLink(xml: String): String {
-=======
     //  Страницы фидов: сеть + разбор одним проходом
     // ═══════════════════════════════════════════════════════════════
 
@@ -574,726 +595,241 @@ class OpdsParser(
     /** Навигационная страница каталога: жанры, буквенный индекс серий. */
     suspend fun fetchNavPage(url: String): List<GenreNavEntry> = parseNavEntries(fetchXml(url))
 
+    /** Универсальный разбор страницы произвольного OPDS-каталога (книги + папки + nextUrl). */
+    fun parseGenericPage(xml: String, feedUrl: String?, catalogId: String, limit: Int): GenericFeedPage {
+        val books = mutableListOf<Book>()
+        val nav = mutableListOf<GenreNavEntry>()
+        val next = parseFeedPage(
+            xml = xml,
+            limit = limit,
+            books = books,
+            navEntries = nav,
+            feedUrl = feedUrl,
+            catalogId = catalogId,
+            allowGenericIds = true
+        )
+        return GenericFeedPage(
+            books = books.distinctBy { it.id },
+            navEntries = nav.map { OpdsNavItem(it.name, it.url) },
+            nextUrl = next
+        )
+    }
+
+    /** Извлекает метаданные корневого OPDS/Atom фида для автообнаружения. */
+    fun parseFeedMetadata(xml: String, feedUrl: String? = null): FeedMetadata {
+        val parser = XmlUtils.createParser(xml)
+        var eventType = parser.eventType
+        var inEntry = false
+        var feedTitle: String? = null
+        val searchLinks = mutableListOf<SearchLink>()
+        var sortNewLink: String? = null
+        val navEntries = mutableListOf<NavEntryMeta>()
+        var hasBooks = false
+
+        var entryTitle: String? = null
+        var entryNavHref: String? = null
+        var entryRel = ""
+        var entryHasAcquisition = false
+
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            val tag = parser.name
+            when (eventType) {
+                XmlPullParser.START_TAG -> when (tag) {
+                    "entry" -> {
+                        inEntry = true
+                        entryTitle = null
+                        entryNavHref = null
+                        entryRel = ""
+                        entryHasAcquisition = false
+                    }
+                    "title" -> {
+                        val text = readElementText(parser).trim()
+                        if (inEntry) entryTitle = text
+                        else if (feedTitle == null && text.isNotBlank()) feedTitle = text
+                    }
+                    "link" -> {
+                        val rel = parser.getAttributeValue(null, "rel").orEmpty()
+                        val type = parser.getAttributeValue(null, "type").orEmpty()
+                        val href = parser.getAttributeValue(null, "href").orEmpty()
+                        if (href.isNotBlank()) {
+                            val resolved = resolveUrl(href, feedUrl)
+                            if (!inEntry) {
+                                when {
+                                    rel == "search" -> searchLinks.add(SearchLink(resolved, type))
+                                    rel == "http://opds-spec.org/sort/new" && sortNewLink == null -> sortNewLink = resolved
+                                }
+                            } else {
+                                if (rel.startsWith("http://opds-spec.org/acquisition")) {
+                                    entryHasAcquisition = true
+                                    hasBooks = true
+                                } else if (rel == "http://opds-spec.org/sort/new") {
+                                    entryNavHref = resolved
+                                    entryRel = rel
+                                } else if (entryNavHref == null &&
+                                    rel !in listOf("search", "start", "up", "next", "self") &&
+                                    !rel.startsWith("http://opds-spec.org/image")
+                                ) {
+                                    entryNavHref = resolved
+                                    entryRel = rel
+                                }
+                            }
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> if (tag == "entry") {
+                    inEntry = false
+                    val t = entryTitle
+                    val h = entryNavHref
+                    if (!entryHasAcquisition && !t.isNullOrBlank() && !h.isNullOrBlank()) {
+                        if (RE_EBOOKS_OPDS.containsMatchIn(h)) {
+                            hasBooks = true
+                        } else {
+                            navEntries.add(NavEntryMeta(t, h, entryRel))
+                        }
+                    }
+                }
+            }
+            eventType = parser.next()
+        }
+
+        return FeedMetadata(
+            title = feedTitle,
+            searchLinks = searchLinks,
+            sortNewLink = sortNewLink,
+            navEntries = navEntries,
+            hasBooks = hasBooks
+        )
+    }
+
+    /** Извлекает template поиска из OpenSearch XML (`<Url template="..."/>`). */
+    fun parseOpenSearchTemplate(xml: String, openSearchUrl: String? = null): String? {
+        val parser = XmlUtils.createParser(xml)
+        var eventType = parser.eventType
+        var fallbackTemplate: String? = null
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            if (eventType == XmlPullParser.START_TAG && parser.name == "Url") {
+                val template = parser.getAttributeValue(null, "template")
+                val type = parser.getAttributeValue(null, "type").orEmpty().lowercase()
+                if (!template.isNullOrBlank()) {
+                    val resolved = resolveUrl(template, openSearchUrl)
+                    if (type.contains("atom") || type.contains("opds")) {
+                        return resolved
+                    }
+                    if (fallbackTemplate == null) fallbackTemplate = resolved
+                }
+            }
+            eventType = parser.next()
+        }
+        return fallbackTemplate
+    }
+
+    fun detectBookFormat(href: String, mimeType: String?): String? {
+        val mime = mimeType?.lowercase()?.substringBefore(';')?.trim().orEmpty()
+        when {
+            mime.contains("epub") -> return "epub"
+            mime.contains("fictionbook") || mime.contains("fb2") -> return "fb2"
+            mime.contains("mobipocket") || mime.contains("amazon.ebook") -> return "mobi"
+            mime == "application/pdf" -> return "pdf"
+            mime == "text/plain" -> return "txt"
+        }
+
+        val cleanPath = href.substringBefore('?').substringBefore('#').trim().trimEnd('/').lowercase()
+        return when {
+            cleanPath.endsWith(".fb2.zip") || cleanPath.endsWith(".fb2") || cleanPath.endsWith("/fb2") -> "fb2"
+            cleanPath.endsWith(".epub") || cleanPath.endsWith("/epub") -> "epub"
+            cleanPath.endsWith(".mobi") || cleanPath.endsWith(".azw3") || cleanPath.endsWith("/mobi") -> "mobi"
+            cleanPath.endsWith(".pdf") || cleanPath.endsWith("/pdf") -> "pdf"
+            cleanPath.endsWith(".txt") || cleanPath.endsWith("/txt") -> "txt"
+            else -> {
+                val segments = cleanPath.split('/')
+                segments.lastOrNull { it in KNOWN_FORMATS }
+            }
+        }
+    }
+
+    fun stableBookId(seed: String): Int {
+        val hash = seed.hashCode() and 0x7fffffff
+        return if (hash == 0) 1 else hash
+    }
+
+    /**
+     * Безопасно читает текст XML-элемента, включая вложенные XHTML-теги
+     * (`<content type="xhtml"><div><p>...</p></div></content>`), на которых
+     * `XmlPullParser.nextText()` бросает `XmlPullParserException`.
+     */
+    private fun readElementText(parser: XmlPullParser): String {
+        val sb = StringBuilder()
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> {
+                    depth++
+                    val tag = parser.name
+                    if (tag == "p" || tag == "br" || tag == "div" || tag == "li") {
+                        if (sb.isNotEmpty() && sb.last() != '\n' && sb.last() != ' ') {
+                            sb.append(' ')
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    depth--
+                    if (depth > 0) {
+                        val tag = parser.name
+                        if (tag == "p" || tag == "div" || tag == "li") {
+                            if (sb.isNotEmpty() && sb.last() != '\n') sb.append('\n')
+                        }
+                    }
+                }
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> {
+                    parser.text?.let { sb.append(it) }
+                }
+                XmlPullParser.END_DOCUMENT -> break
+            }
+        }
+        return sb.toString()
+    }
+
     fun parseNextLink(xml: String): String? {
->>>>>>> d24a20e (FoxyBook v1.9)
         val parser = XmlUtils.createParser(xml)
         var eventType = parser.eventType
         while (eventType != XmlPullParser.END_DOCUMENT) {
             if (eventType == XmlPullParser.START_TAG && parser.name == "link") {
-<<<<<<< HEAD
-                val rel = parser.getAttributeValue(null, "rel")
-                val href = parser.getAttributeValue(null, "href")
-                if (rel == "next" && href != null) {
-                    return if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
-=======
                 if (parser.getAttributeValue(null, "rel") == "next") {
                     val href = parser.getAttributeValue(null, "href")
                     if (href != null) return absolute(href)
->>>>>>> d24a20e (FoxyBook v1.9)
                 }
             }
             eventType = parser.next()
         }
-<<<<<<< HEAD
-        return ""
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Fast OPDS parsing (regex-based, for new-books feeds)
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseNewBooksFast(xml: String, limit: Int): List<Book> {
-        val books = mutableListOf<Book>()
-        val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
-        val entries = entryRegex.findAll(xml).map { it.groupValues[1] }.toList()
-
-        for (entryText in entries) {
-            if (books.size >= limit) break
-
-            val id = Regex("""/b/(\d+)""").find(entryText)
-                ?.groupValues?.get(1)?.toIntOrNull()
-                ?: Regex("""tag:book:(\d+)""").find(entryText)
-                    ?.groupValues?.get(1)?.toIntOrNull() ?: continue
-
-            val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
-                .find(entryText)?.groupValues?.get(1)?.trim()?.let { decodeXml(it) }
-                ?: continue
-
-            val author = Regex("<author>.*?<name>(.*?)</name>.*?</author>", RegexOption.DOT_MATCHES_ALL)
-                .find(entryText)?.groupValues?.get(1)?.trim()?.let { decodeXml(it) }
-                ?: "Unknown Author"
-
-            val coverUrl = Regex("""<link\s+href="([^"]*)"\s+rel="http://opds-spec.org/image""")
-                .find(entryText)?.groupValues?.get(1)?.let { href ->
-                    if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
-                } ?: ""
-
-            val genres = Regex("""<category\s+[^>]*label="([^"]*)""")
-                .findAll(entryText).map { decodeXml(it.groupValues[1]) }.toList()
-
-            val description = Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
-                .find(entryText)?.groupValues?.get(1)?.let { stripHtmlAndTruncate(it) }
-                ?: ""
-
-            val formats = Regex(
-                """<link\s+href="[^"]*/([a-z0-9]+)"\s+rel="http://opds-spec.org/acquisition/open-access""",
-                RegexOption.IGNORE_CASE
-            )
-                .findAll(entryText)
-                .map { it.groupValues[1] }
-                .filter { it in listOf("epub", "fb2", "mobi", "txt", "pdf") }
-                .toList()
-
-            books.add(Book(
-                id = id,
-                title = title,
-                author = author,
-                link = "/b/$id",
-                sendLink = "/send/$id",
-                coverUrl = coverUrl,
-                genres = genres,
-                description = description,
-                formats = formats,
-            ))
-        }
-        return books
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse OPDS entries — books (XmlPullParser-based)
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsBooks(xml: String, limit: Int): List<Book> {
-        val books = mutableListOf<Book>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-
-        var title: String? = null
-        var id: Int? = null
-        val authors = mutableListOf<String>()
-        var coverUrl: String? = null
-        val genres = mutableListOf<String>()
-        val formats = mutableListOf<String>()
-        var seqNumber = 0
-        var inEntry = false
-        var hasBookLink = false
-        var description = ""
-
-        val knownFormats = listOf("epub", "fb2", "mobi", "txt", "pdf")
-
-        while (eventType != XmlPullParser.END_DOCUMENT && books.size < limit) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    when (name) {
-                        "entry" -> {
-                            title = null; id = null; authors.clear(); coverUrl = null
-                            genres.clear(); formats.clear(); seqNumber = 0; inEntry = true
-                            hasBookLink = false; description = ""
-                        }
-                        "title" -> if (inEntry) title = parser.nextText()
-                        "id" -> {
-                            if (inEntry) {
-                                val idText = parser.nextText()
-                                // Fantasy-worlds: books:39665  |  CoolLib: tag:book:39665  |  Flibusta: /b/39665
-                                val booksMatch = Regex("""books:(\d+)""").find(idText)
-                                    ?: Regex("""tag:book:(\d+)""").find(idText)
-                                    ?: Regex("""/b/(\d+)""").find(idText)
-                                if (booksMatch != null) {
-                                    id = booksMatch.groupValues[1].toIntOrNull()
-                                    hasBookLink = true
-                                }
-                            }
-                        }
-                        "name" -> {
-                            if (inEntry) {
-                                val authorName = parser.nextText().trim()
-                                if (authorName.isNotBlank()) authors.add(authorName)
-                            }
-                        }
-                        "link" -> {
-                            if (inEntry) {
-                                val rel = parser.getAttributeValue(null, "rel")
-                                val href = parser.getAttributeValue(null, "href")
-                                if ((rel == "http://opds-spec.org/image" || rel == "http://opds-spec.org/image/thumbnail") && href != null) {
-                                    coverUrl = if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
-                                }
-                                // Извлекаем формат из acquisition-ссылок (например, /b/523168/fb2 → "fb2")
-                                if (rel == "http://opds-spec.org/acquisition/open-access" && href != null) {
-                                    val ext = href.substringAfterLast("/").lowercase()
-                                    if (ext in knownFormats && ext !in formats) {
-                                        formats.add(ext)
-                                    }
-                                }
-                                // Check for book link in Fantasy-worlds format: /lib/id39665/
-                                if (href != null) {
-                                    val libMatch = Regex("""/lib/id(\d+)""").find(href)
-                                    if (libMatch != null) {
-                                        hasBookLink = true
-                                        if (rel == "alternate" || rel == "http://opds-spec.org/acquisition/open-access") {
-                                            id = libMatch.groupValues[1].toIntOrNull()
-                                        }
-                                    } else {
-                                        // Fallback to /b/ format
-                                        if (Regex("""/b/(\d+)""").containsMatchIn(href)) {
-                                            hasBookLink = true
-                                            if (rel == "alternate" || rel == "http://opds-spec.org/acquisition/open-access") {
-                                                val matched = Regex("""/b/(\d+)""").find(href)
-                                                if (matched != null) {
-                                                    id = matched.groupValues[1].toIntOrNull()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        "category" -> {
-                            if (inEntry) {
-                                val label = parser.getAttributeValue(null, "label")
-                                if (label != null) genres.add(label)
-                            }
-                        }
-                        "content", "summary" -> {
-                            if (inEntry) {
-                                val raw = parser.nextText()
-                                description = raw
-                                    .let { decodeXml(it) }
-                                    .replace(Regex("<[^>]+>"), " ")
-                                    .replace(Regex("\\s+"), " ")
-                                    .trim()
-                                    .take(200)
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry") {
-                        inEntry = false
-                        val currentId = id
-                        val currentTitle = title
-                        if (currentId != null && currentTitle != null && hasBookLink) {
-                            books.add(
-                                Book(
-                                    id = currentId,
-                                    title = currentTitle,
-                                    author = authors.joinToString(", ").ifBlank { "Unknown Author" },
-                                    link = "/b/$currentId",
-                                    sendLink = "/send/$currentId",
-                                    coverUrl = coverUrl ?: "",
-                                    genres = genres.toList(),
-                                    sequenceNumber = seqNumber,
-                                    description = description,
-                                    formats = formats.toList(),
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-        return books
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse OPDS entries — author IDs
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsAuthorIds(xml: String, limit: Int): List<String> {
-        val ids = mutableListOf<String>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-        var inEntry = false
-        var currentId: String? = null
-
-        while (eventType != XmlPullParser.END_DOCUMENT && ids.size < limit) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    if (name == "entry") { inEntry = true; currentId = null }
-                    if (name == "id" && inEntry) {
-                        val idText = parser.nextText()
-                        val matched = Regex("""/author/(\d+)""").find(idText)
-                        if (matched != null) {
-                            currentId = matched.groupValues[1]
-                        } else {
-                            val tagMatch = Regex("""tag:author:(\d+)""").find(idText)
-                            if (tagMatch != null) {
-                                currentId = tagMatch.groupValues[1]
-                            }
-                        }
-                    }
-                    // Fallback: extract author ID from link href
-                    if (name == "link" && inEntry && currentId == null) {
-                        val href = parser.getAttributeValue(null, "href")
-                        if (href != null) {
-                            val linkMatch = Regex("""/author/(\d+)""").find(href)
-                            if (linkMatch != null) {
-                                currentId = linkMatch.groupValues[1]
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry") {
-                        inEntry = false
-                        if (currentId != null) {
-                            ids.add(currentId)
-                            currentId = null
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-        return ids
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse author IDs from book entries (search <uri> inside <author>)
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsAuthorIdsFromBooks(xml: String, limit: Int): List<String> {
-        val ids = mutableListOf<String>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-        var inEntry = false
-        var inAuthor = false
-        var currentId: String? = null
-
-        while (eventType != XmlPullParser.END_DOCUMENT && ids.size < limit) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    if (name == "entry") { inEntry = true; currentId = null; inAuthor = false }
-                    if (name == "author" && inEntry) inAuthor = true
-                    if (name == "uri" && inAuthor) {
-                        val uri = parser.nextText()
-                        val match = Regex("""/a/(\d+)""").find(uri)
-                        if (match != null) currentId = match.groupValues[1]
-                    }
-                    // Fallback for Fantasy-worlds: author ID in <link rel="related" href="/opds/author/id{NUM}">
-                    if (name == "link" && inEntry && currentId == null) {
-                        val rel = parser.getAttributeValue(null, "rel")
-                        val href = parser.getAttributeValue(null, "href")
-                        if (rel == "related" && href != null) {
-                            val fantasyMatch = Regex("""/opds/author/id(\d+)""").find(href)
-                            if (fantasyMatch != null) {
-                                currentId = fantasyMatch.groupValues[1]
-                            } else {
-                                // Flibusta-style: /author/{NUM} in href
-                                val linkMatch = Regex("""/author/(\d+)""").find(href)
-                                if (linkMatch != null) currentId = linkMatch.groupValues[1]
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "author") inAuthor = false
-                    if (name == "entry") {
-                        inEntry = false
-                        if (currentId != null) {
-                            ids.add(currentId)
-                            currentId = null
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-        return ids
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse OPDS entries — full author objects
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsAuthors(xml: String, limit: Int): List<Author> {
-        val authors = mutableListOf<Author>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-
-        var name: String? = null
-        var id: String? = null
-        var count = 0
-        var portraitUrl: String? = null
-        var inEntry = false
-
-        while (eventType != XmlPullParser.END_DOCUMENT && authors.size < limit) {
-            val tag = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    when (tag) {
-                        "entry" -> { name = null; id = null; count = 0; portraitUrl = null; inEntry = true }
-                        "title" -> if (inEntry) name = parser.nextText()
-                        "id" -> {
-                            if (inEntry) {
-                                val idText = parser.nextText()
-                                val matched = Regex("""/author/(\d+)""").find(idText)
-                                id = if (matched != null) matched.groupValues[1]
-                                else Regex("""tag:author:(\d+)""").find(idText)?.groupValues?.get(1)
-                            }
-                        }
-                        "content" -> {
-                            if (inEntry) {
-                                val content = parser.nextText()
-                                val match = Regex("(\\d+)").find(content)
-                                count = match?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                            }
-                        }
-                        "link" -> {
-                            if (inEntry) {
-                                val rel = parser.getAttributeValue(null, "rel")
-                                val href = parser.getAttributeValue(null, "href")
-                                if (href != null && id == null) {
-                                    val linkMatch = Regex("""/author/(\d+)""").find(href)
-                                    if (linkMatch != null) id = linkMatch.groupValues[1]
-                                }
-                                if ((rel == "http://opds-spec.org/image" || rel == "http://opds-spec.org/image/thumbnail") && href != null) {
-                                    portraitUrl = if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
-                                }
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (tag == "entry") {
-                        inEntry = false
-                        val currentId = id
-                        val currentName = name
-                        if (currentId != null && currentName != null) {
-                            authors.add(
-                                Author(
-                                    authorId = currentId,
-                                    name = currentName,
-                                    bookCount = count,
-                                    portraitUrl = portraitUrl ?: "",
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-        return authors
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse OPDS entries — series (from author sequences)
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsSeries(xml: String, limit: Int): List<Series> {
-        val seriesList = mutableListOf<Series>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-
-        var title: String? = null
-        var id: String? = null
-        var authorId: String? = null
-        var count = 0
-        var inEntry = false
-
-        while (eventType != XmlPullParser.END_DOCUMENT && seriesList.size < limit) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    when (name) {
-                        "entry" -> { title = null; id = null; authorId = null; count = 0; inEntry = true }
-                        "title" -> if (inEntry) title = parser.nextText()
-                        "id" -> {
-                            if (inEntry) {
-                                val idText = parser.nextText()
-                                // Format: tag:author:{authorId}:sequence:{sequenceId}
-                                val authorSeqMatch = Regex("""tag:author:(\d+):sequence:(\d+)""").find(idText)
-                                if (authorSeqMatch != null) {
-                                    authorId = authorSeqMatch.groupValues[1]
-                                    id = authorSeqMatch.groupValues[2]
-                                } else {
-                                    val seqMatch = Regex("""/sequence/(\d+)""").find(idText)
-                                    if (seqMatch != null) id = seqMatch.groupValues[1]
-                                }
-                            }
-                        }
-                        "content" -> {
-                            if (inEntry) {
-                                val content = parser.nextText()
-                                val match = Regex("(\\d+)").find(content)
-                                count = match?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry") {
-                        inEntry = false
-                        val currentId = id
-                        val currentTitle = title
-                        if (currentId != null && currentTitle != null) {
-                            seriesList.add(
-                                Series(
-                                    seriesId = currentId,
-                                    seriesTitle = currentTitle,
-                                    seriesUrl = "$resolvedBaseUrl/sequence/$currentId",
-                                    bookCount = count,
-                                    authorId = authorId ?: "",
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-        return seriesList
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse global sequences catalog (/opds/sequences)
-    //  Entries have IDs like tag:sequence:96783
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsSequences(xml: String, limit: Int): List<Series> {
-        val seriesList = mutableListOf<Series>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-
-        var title: String? = null
-        var id: String? = null
-        var count = 0
-        var inEntry = false
-
-        while (eventType != XmlPullParser.END_DOCUMENT && seriesList.size < limit) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    when (name) {
-                        "entry" -> { title = null; id = null; count = 0; inEntry = true }
-                        "title" -> if (inEntry) title = parser.nextText()
-                        "id" -> {
-                            if (inEntry) {
-                                val idText = parser.nextText()
-                                val seqMatch = Regex("""tag:sequence:(\d+)""").find(idText)
-                                if (seqMatch != null) id = seqMatch.groupValues[1]
-                            }
-                        }
-                        "content" -> {
-                            if (inEntry) {
-                                val content = parser.nextText()
-                                val match = Regex("(\\d+)").find(content)
-                                count = match?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry") {
-                        inEntry = false
-                        val currentId = id
-                        val currentTitle = title
-                        if (currentId != null && currentTitle != null) {
-                            seriesList.add(
-                                Series(
-                                    seriesId = currentId,
-                                    seriesTitle = currentTitle.trim(),
-                                    seriesUrl = "$resolvedBaseUrl/sequencebooks/$currentId",
-                                    bookCount = count,
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-        return seriesList
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Parse OPDS — single book info
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsBookInfo(xml: String, bookId: Int): BookInfo? {
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-
-        var title: String? = null
-        val authorList = mutableListOf<String>()
-        var description = ""
-        val genres = mutableListOf<BookGenre>()
-        var coverUrl: String? = null
-        var inEntry = false
-
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    when (name) {
-                        "entry" -> { inEntry = true }
-                        "title" -> if (inEntry) title = parser.nextText()
-                        "name" -> {
-                            if (inEntry) {
-                                val authorName = parser.nextText().trim()
-                                if (authorName.isNotBlank()) authorList.add(authorName)
-                            }
-                        }
-                        "content", "summary" -> {
-                            if (inEntry) {
-                                description = parser.nextText().trim()
-                                    .let { decodeXml(it) }
-                                    .replace(Regex("<[^>]+>"), " ")
-                                    .replace(Regex("\\s+"), " ")
-                                    .trim()
-                            }
-                        }
-                        "category" -> {
-                            if (inEntry) {
-                                val term = parser.getAttributeValue(null, "term") ?: ""
-                                val label = parser.getAttributeValue(null, "label") ?: term
-                                if (label.isNotBlank()) {
-                                    genres.add(BookGenre(id = term, title = label))
-                                }
-                            }
-                        }
-                        "link" -> {
-                            if (inEntry) {
-                                val rel = parser.getAttributeValue(null, "rel")
-                                val href = parser.getAttributeValue(null, "href")
-                                if (rel == "http://opds-spec.org/image" && href != null) {
-                                    coverUrl = if (href.startsWith("http")) href else "$resolvedBaseUrl$href"
-                                }
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry" && inEntry) {
-                        val finalTitle = title
-                        if (finalTitle != null) {
-                            return BookInfo(
-                                id = bookId,
-                                title = finalTitle,
-                                author = authorList.joinToString(", ").ifBlank { "Unknown Author" },
-                                description = description,
-                                genres = genres,
-                                coverUrl = coverUrl ?: ""
-                            )
-                        }
-                    }
-                }
-            }
-            eventType = parser.next()
-        }
-
-=======
->>>>>>> d24a20e (FoxyBook v1.9)
         return null
     }
 
     // ═══════════════════════════════════════════════════════════════
-<<<<<<< HEAD
-    //  Parse series entries from book OPDS feed
-    //  (looks for <link> with /opds/sequencebooks/ and rel="related")
-    // ═══════════════════════════════════════════════════════════════
-
-    fun parseOpdsSeriesFromBooks(xml: String, limit: Int): List<Series> {
-        val seriesList = mutableListOf<Series>()
-        val parser = XmlUtils.createParser(xml)
-        var eventType = parser.eventType
-        var inEntry = false
-        val seenIds = mutableSetOf<String>()
-
-        while (eventType != XmlPullParser.END_DOCUMENT && seriesList.size < limit) {
-            val name = parser.name
-            when (eventType) {
-                XmlPullParser.START_TAG -> {
-                    if (name == "entry") inEntry = true
-                    if (name == "link" && inEntry) {
-                        val href = parser.getAttributeValue(null, "href") ?: ""
-                        val linkRel = parser.getAttributeValue(null, "rel") ?: ""
-                        // Flibusta: /opds/sequencebooks/{NUM}  |  Fantasy-worlds: /opds/series/id{NUM}
-                        val isSeriesLink = linkRel == "related" &&
-                            (href.contains("/opds/sequencebooks/") || href.contains("/opds/series/"))
-                        if (isSeriesLink) {
-                            val flibustaMatch = Regex("""/opds/sequencebooks/(\d+)""").find(href)
-                            val fantasyMatch = Regex("""/opds/series/id(\d+)""").find(href)
-                            val idMatch = flibustaMatch ?: fantasyMatch
-                            if (idMatch != null) {
-                                val seriesId = idMatch.groupValues[1]
-                                if (seriesId !in seenIds) {
-                                    seenIds.add(seriesId)
-                                    val rawTitle = parser.getAttributeValue(null, "title") ?: ""
-                                    val title = rawTitle
-                                        .replace(Regex("""^Все книги серии[ :]+"""), "")
-                                        .trim(' ', '"', '«', '»', '“', '”')
-                                    seriesList.add(
-                                        Series(
-                                            seriesId = seriesId,
-                                            seriesTitle = title,
-                                            seriesUrl = if (href.startsWith("http")) href else "$resolvedBaseUrl$href",
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> {
-                    if (name == "entry") inEntry = false
-                }
-            }
-            eventType = parser.next()
-        }
-        return seriesList
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    //  Network helpers
-    // ═══════════════════════════════════════════════════════════════
-
-    fun fetchHtml(url: String): String = fetchFn(url)
-
-    fun fetchXml(url: String): String = fetchFn(url)
-=======
     //  Network helpers
     // ═══════════════════════════════════════════════════════════════
 
     suspend fun fetchHtml(url: String): String = fetchFn(url)
 
     suspend fun fetchXml(url: String): String = fetchFn(url)
->>>>>>> d24a20e (FoxyBook v1.9)
 
     // ═══════════════════════════════════════════════════════════════
     //  Text helpers
     // ═══════════════════════════════════════════════════════════════
 
     fun stripHtmlAndTruncate(html: String): String {
-<<<<<<< HEAD
-        val clean = html
-            .let { decodeXml(it) }
-            .replace(Regex("<[^>]+>"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .replace(Regex("^[Гг]од издани[яе].*$"), "")
-=======
         if (html.isBlank()) return ""
         var clean = decodeXml(html)
             .replace(RE_HTML_TAG, " ")
             .replace(RE_WHITESPACE, " ")
             .trim()
             .replace(RE_YEAR_PREFIX, "")
->>>>>>> d24a20e (FoxyBook v1.9)
             .trim()
         if (clean.isBlank()) return ""
-        return if (clean.length > 200) clean.take(200) + "…" else clean
+        return if (clean.length > 600) clean.take(600) + "…" else clean
     }
 
     fun decodeXml(text: String): String {
-<<<<<<< HEAD
-=======
         if (text.indexOf('&') < 0) return text
->>>>>>> d24a20e (FoxyBook v1.9)
         return text
             .replace("&amp;", "&")
             .replace("&lt;", "<")
@@ -1303,12 +839,6 @@ class OpdsParser(
             .replace("&#39;", "'")
     }
 
-<<<<<<< HEAD
-    fun parseBookId(idText: String): Int? {
-        Regex("""/b/(\d+)""").find(idText)?.let { return it.groupValues[1].toIntOrNull() }
-        Regex("""/book/(\d+)""").find(idText)?.let { return it.groupValues[1].toIntOrNull() }
-        Regex("""[:/](\d{3,})$""").find(idText)?.let { return it.groupValues[1].toIntOrNull() }
-=======
     /** Нормализация названия: пунктуация и регистр не влияют на совпадение. */
     fun normalizeTitle(text: String): String =
         text.trim().lowercase()
@@ -1322,7 +852,6 @@ class OpdsParser(
         RE_BOOKS_TAG.find(idText)?.let { return it.groupValues[1].toIntOrNull() }
         RE_TAG_BOOK.find(idText)?.let { return it.groupValues[1].toIntOrNull() }
         RE_TRAILING_ID.find(idText)?.let { return it.groupValues[1].toIntOrNull() }
->>>>>>> d24a20e (FoxyBook v1.9)
         return null
     }
 }

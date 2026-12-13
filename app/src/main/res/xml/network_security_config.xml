@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Весь трафик — только HTTPS -->
+    <!-- Разрешаем HTTPS и HTTP (нужно для пользовательских и локальных OPDS-каталогов) -->
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

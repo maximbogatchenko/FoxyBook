@@ -20,8 +20,11 @@ import java.util.concurrent.TimeUnit
 @Serializable
 data class GitHubReleaseResponse(
     @SerialName("tag_name") val tagName: String,
-    val assets: List<GitHubAsset>,
-    val body: String = ""
+    val name: String = "",
+    val assets: List<GitHubAsset> = emptyList(),
+    val body: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
+    @SerialName("html_url") val htmlUrl: String = ""
 )
 
 @Serializable
@@ -36,6 +39,28 @@ data class UpdateInfo(
     val downloadUrl: String,
     val size: Long,
     val releaseNotes: String = ""
+)
+
+data class ReleaseNotes(
+    val version: String,
+    val title: String,
+    val body: String,
+    val publishedAt: String,
+    val htmlUrl: String
+)
+
+enum class ReleaseNoteKind {
+    NEW_FEATURES,
+    FIXES,
+    IMPROVEMENTS,
+    DESIGN,
+    GENERAL
+}
+
+data class ReleaseNoteSection(
+    val title: String?,
+    val kind: ReleaseNoteKind,
+    val items: List<String>
 )
 
 class UpdateChecker(private val context: Context) {
@@ -109,6 +134,47 @@ class UpdateChecker(private val context: Context) {
                 releaseNotes = release.body
             )
         }
+    }
+
+    /**
+     * Загружает описание релиза из GitHub Releases: сначала по тегу текущей версии
+     * (`vX.Y`), при отсутствии — fallback на `releases/latest`.
+     */
+    suspend fun fetchReleaseNotes(version: String): ReleaseNotes = withContext(Dispatchers.IO) {
+        val clean = version.trim().removePrefix("v").removePrefix("V").substringBefore("-")
+        val candidates = listOf(
+            "https://api.github.com/repos/$GITHUB_REPO/releases/tags/v$clean",
+            "https://api.github.com/repos/$GITHUB_REPO/releases/tags/$clean",
+            GITHUB_API
+        )
+        var lastError: Exception? = null
+        for (url in candidates) {
+            try {
+                val request = Request.Builder().url(url).get().build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        lastError = Exception("Ошибка сервера (${response.code})")
+                        return@use
+                    }
+                    val body = response.body?.string().orEmpty()
+                    if (body.isBlank()) {
+                        lastError = Exception("Пустой ответ сервера")
+                        return@use
+                    }
+                    val release = json.decodeFromString<GitHubReleaseResponse>(body)
+                    return@withContext ReleaseNotes(
+                        version = release.tagName.ifBlank { "v$clean" },
+                        title = release.name.ifBlank { "FoxyBook ${release.tagName}" },
+                        body = release.body.trim(),
+                        publishedAt = release.publishedAt,
+                        htmlUrl = release.htmlUrl.ifBlank { "https://github.com/$GITHUB_REPO/releases" }
+                    )
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: Exception("Не удалось загрузить описание обновления")
     }
 
     suspend fun downloadApk(
@@ -205,12 +271,88 @@ class UpdateChecker(private val context: Context) {
 
 
     companion object {
+        private const val GITHUB_REPO = "maximbogatchenko/FoxyBook"
         private const val GITHUB_API =
-            "https://api.github.com/repos/maximbogatchenko/FoxyBook/releases/latest"
+            "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
 
         /** APK разрешено качать только с официальных хостов GitHub. */
         private val ALLOWED_DOWNLOAD_HOSTS = listOf("github.com", "githubusercontent.com")
     }
+}
+
+/**
+ * Разбирает Markdown-описание релиза GitHub на структурированные секции
+ * для красивого отображения на экране «Что нового».
+ */
+fun parseReleaseNotesSections(markdown: String): List<ReleaseNoteSection> {
+    if (markdown.isBlank()) return emptyList()
+
+    val sections = mutableListOf<ReleaseNoteSection>()
+    var currentTitle: String? = null
+    val currentItems = mutableListOf<String>()
+
+    fun flush() {
+        if (currentItems.isNotEmpty() || !currentTitle.isNullOrBlank()) {
+            sections.add(
+                ReleaseNoteSection(
+                    title = currentTitle,
+                    kind = classifyReleaseSection(currentTitle.orEmpty()),
+                    items = currentItems.toList()
+                )
+            )
+            currentItems.clear()
+        }
+    }
+
+    val lines = markdown.replace("\r\n", "\n").lines()
+    for (raw in lines) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("---") || line.startsWith("***") || line.startsWith("<!--")) {
+            continue
+        }
+        when {
+            line.startsWith("#") -> {
+                flush()
+                currentTitle = cleanInlineMarkdown(line.trimStart('#').trim())
+            }
+            line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> {
+                val item = cleanInlineMarkdown(line.drop(2).trim())
+                if (item.isNotEmpty()) currentItems.add(item)
+            }
+            Regex("^\\d+[.)]\\s+").containsMatchIn(line) -> {
+                val item = cleanInlineMarkdown(line.replaceFirst(Regex("^\\d+[.)]\\s+"), "").trim())
+                if (item.isNotEmpty()) currentItems.add(item)
+            }
+            else -> {
+                val cleaned = cleanInlineMarkdown(line)
+                if (cleaned.isNotEmpty()) {
+                    currentItems.add(cleaned)
+                }
+            }
+        }
+    }
+    flush()
+    return sections.filter { it.items.isNotEmpty() }
+}
+
+private fun classifyReleaseSection(title: String): ReleaseNoteKind {
+    val t = title.lowercase()
+    return when {
+        listOf("исправ", "fix", "bug", "ошибк", "почин").any { it in t } -> ReleaseNoteKind.FIXES
+        listOf("нов", "new", "feat", "добав", "функц").any { it in t } -> ReleaseNoteKind.NEW_FEATURES
+        listOf("улучш", "improv", "perf", "оптим", "скорост", "ускор").any { it in t } -> ReleaseNoteKind.IMPROVEMENTS
+        listOf("дизайн", "ui", "ux", "интерфейс", "тем", "иконк", "оформл").any { it in t } -> ReleaseNoteKind.DESIGN
+        else -> ReleaseNoteKind.GENERAL
+    }
+}
+
+private fun cleanInlineMarkdown(text: String): String {
+    return text
+        .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+        .replace("**", "")
+        .replace("__", "")
+        .replace("`", "")
+        .trim()
 }
 
 /**

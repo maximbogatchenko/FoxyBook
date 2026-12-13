@@ -6,6 +6,7 @@ import com.foxybook.app.core.models.BookReadState
 import com.foxybook.app.core.models.Bookmark
 import com.foxybook.app.core.models.LibraryBook
 import com.foxybook.app.core.models.ReadingPosition
+import com.foxybook.app.core.models.TextHighlight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -20,6 +21,7 @@ class BookDataRepository(
     private val readingPositionDao = db.readingPositionDao()
     private val bookCollectionDao = db.bookCollectionDao()
     private val bookCollectionEntryDao = db.bookCollectionEntryDao()
+    private val textHighlightDao = db.textHighlightDao()
 
     // ─── Library Books ───
 
@@ -79,9 +81,12 @@ class BookDataRepository(
     suspend fun removeLibraryBook(bookId: Int, format: String) {
         db.withTransaction {
             bookCollectionEntryDao.deleteByBook(bookId, format)
-            bookmarkDao.deleteByBook(bookId)
             readingPositionDao.deleteByBook(bookId, format)
             libraryBookDao.delete(bookId, format)
+            if (libraryBookDao.countByBookId(bookId) == 0) {
+                bookmarkDao.deleteByBook(bookId)
+                textHighlightDao.deleteByBook(bookId)
+            }
         }
     }
 
@@ -111,11 +116,28 @@ class BookDataRepository(
     fun getBookmarksForBook(bookId: Int): Flow<List<Bookmark>> =
         bookmarkDao.getBookmarksForBook(bookId).map { entities -> entities.map { it.toDomain() } }
 
+    fun getAllBookmarks(): Flow<List<Bookmark>> =
+        bookmarkDao.getAllBookmarks().map { entities -> entities.map { it.toDomain() } }
+
     suspend fun addBookmark(bookmark: Bookmark) =
         bookmarkDao.insert(bookmark.toEntity())
 
     suspend fun removeBookmark(bookmark: Bookmark) =
         bookmarkDao.delete(bookmark.id)
+
+    // ─── Text Highlights & Quotes ───
+
+    fun getHighlightsForBook(bookId: Int): Flow<List<TextHighlight>> =
+        textHighlightDao.getHighlightsForBook(bookId).map { entities -> entities.map { it.toDomain() } }
+
+    fun getAllHighlights(): Flow<List<TextHighlight>> =
+        textHighlightDao.getAllHighlights().map { entities -> entities.map { it.toDomain() } }
+
+    suspend fun upsertHighlight(highlight: TextHighlight) =
+        textHighlightDao.upsert(highlight.toEntity())
+
+    suspend fun deleteHighlight(id: String) =
+        textHighlightDao.delete(id)
 
     // ─── Reading Positions ───
 
@@ -241,4 +263,54 @@ internal fun BookCollection.toEntity() = BookCollectionEntity(
     id = id,
     name = name,
     createdAt = createdAt
+)
+
+internal fun TextHighlightEntity.toDomain() = TextHighlight(
+    id = id,
+    bookId = bookId,
+    bookTitle = bookTitle,
+    bookAuthor = bookAuthor,
+    bookFormat = bookFormat,
+    bookFilePath = bookFilePath,
+    chapterIndex = chapterIndex,
+    chapterTitle = chapterTitle,
+    blockIndex = blockIndex,
+    startChar = startChar,
+    endChar = endChar,
+    selectedText = selectedText,
+    color = color,
+    note = note,
+    tag = tag,
+    isQuoteBookmark = isQuoteBookmark,
+    pageIndex = pageIndex,
+    scrollPosition = scrollPosition,
+    scrollOffset = scrollOffset,
+    textOffset = textOffset,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+internal fun TextHighlight.toEntity() = TextHighlightEntity(
+    id = id,
+    bookId = bookId,
+    bookTitle = bookTitle,
+    bookAuthor = bookAuthor,
+    bookFormat = bookFormat,
+    bookFilePath = bookFilePath,
+    chapterIndex = chapterIndex,
+    chapterTitle = chapterTitle,
+    blockIndex = blockIndex,
+    startChar = startChar,
+    endChar = endChar,
+    selectedText = selectedText,
+    color = color,
+    note = note,
+    tag = tag,
+    isQuoteBookmark = isQuoteBookmark,
+    pageIndex = pageIndex,
+    scrollPosition = scrollPosition,
+    scrollOffset = scrollOffset,
+    textOffset = textOffset,
+    createdAt = createdAt,
+    updatedAt = updatedAt
 )

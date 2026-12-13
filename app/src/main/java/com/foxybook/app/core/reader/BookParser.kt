@@ -161,10 +161,16 @@ class BookParser(
         }
     }
 
+    fun clearCaches() {
+        epubParser.clearCache()
+        fb2Parser.clearCache()
+    }
+
     private fun extractEpubCover(uri: Uri): String? {
         return try {
             val file = if (uri.scheme == "file") {
-                File(uri.path!!)
+                val path = uri.path ?: return null
+                File(path)
             } else {
                 // Переиспользуем кэш EpubParser (если книгу уже парсили)
                 epubParser.getCachedFileForUri(uri)
@@ -268,7 +274,8 @@ class BookParser(
     private fun readFb2Xml(uri: Uri): String? {
         return try {
             val bytes = if (uri.scheme == "file") {
-                File(uri.path!!).readBytes()
+                val path = uri.path ?: return null
+                File(path).readBytes()
             } else {
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
             }

@@ -80,3 +80,33 @@ data class BookCollectionEntryEntity(
     val format: String,
     val collectionId: String
 )
+
+@Entity(
+    tableName = "text_highlights",
+    indices = [Index(value = ["bookId"]), Index(value = ["createdAt"])]
+)
+data class TextHighlightEntity(
+    @PrimaryKey
+    val id: String,
+    val bookId: Int,
+    val bookTitle: String = "",
+    val bookAuthor: String = "",
+    val bookFormat: String = "",
+    val bookFilePath: String = "",
+    val chapterIndex: Int,
+    val chapterTitle: String = "",
+    val blockIndex: Int,
+    val startChar: Int,
+    val endChar: Int,
+    val selectedText: String,
+    val color: String = "YELLOW",
+    val note: String = "",
+    val tag: String = "",
+    val isQuoteBookmark: Boolean = false,
+    val pageIndex: Int = 0,
+    val scrollPosition: Int = 0,
+    val scrollOffset: Int = 0,
+    val textOffset: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long
+)

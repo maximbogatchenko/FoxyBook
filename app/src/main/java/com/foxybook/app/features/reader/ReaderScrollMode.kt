@@ -3,7 +3,6 @@ package com.foxybook.app.features.reader
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,22 +20,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import com.foxybook.app.R
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.foxybook.app.R
 import com.foxybook.app.core.models.ReaderSettings
+import com.foxybook.app.core.reader.ContentBlock
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 private data class GlobalBlock(
-    val block: com.foxybook.app.core.reader.ContentBlock,
+    val block: ContentBlock,
     val chapterIndex: Int,
     val blockIndexInChapter: Int,
     val offsetInChapter: Int
@@ -48,27 +47,19 @@ fun ScrollModeContent(
     state: ReaderState,
     settings: ReaderSettings,
     colors: ReaderColors,
+    topInsetDp: Dp,
+    bottomInsetDp: Dp,
+    startInsetDp: Dp,
+    endInsetDp: Dp,
     onToggleImmersive: () -> Unit
 ) {
     val lazyListState = rememberLazyListState()
     val book = state.book ?: return
 
-    val cutoutTopDp = 24.dp
-
-    var globalBlocks by remember { mutableStateOf(emptyList<GlobalBlock>()) }
-    val includedChapters = remember { mutableSetOf<Int>() }
-
-    // Добавляем блоки только recién загруженных глав. Блоки внутри главы после
-    // парсинга больше не меняются, поэтому полная пересборка всего списка при
-    // каждой новой главе не нужна — это убирает O(n²) перерисовку LazyColumn.
-    LaunchedEffect(state.chapterBlocks) {
-        val loadedChapters = state.chapterBlocks.keys.sorted()
-        val newChapters = loadedChapters.filter { it !in includedChapters }
-        if (newChapters.isEmpty()) return@LaunchedEffect
-
-        val appended = buildList {
-            for (chIdx in newChapters) {
-                val blocks = state.chapterBlocks[chIdx] ?: emptyList()
+    val globalBlocks = remember(state.chapterBlocks, book.chapters.size) {
+        buildList {
+            for (chIdx in book.chapters.indices) {
+                val blocks = state.chapterBlocks[chIdx] ?: continue
                 var currentOffset = 0
                 blocks.forEachIndexed { bIdx, block ->
                     add(GlobalBlock(block, chIdx, bIdx, currentOffset))
@@ -76,171 +67,220 @@ fun ScrollModeContent(
                 }
             }
         }
-
-        globalBlocks = globalBlocks + appended
-        includedChapters += newChapters
-
-        Log.d("ReaderNav", "ScrollMode: Appended ${appended.size} blocks from chapters $newChapters (total ${globalBlocks.size})")
     }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { lazyListState.firstVisibleItemIndex }
-            .collect { index ->
-                if (index >= 0 && index < globalBlocks.size) {
-                    val currentBlock = globalBlocks[index]
-                    val chapterIndex = currentBlock.chapterIndex
-
-                    for (i in 1..3) {
-                        val nextChapter = chapterIndex + i
-                        if (nextChapter < book.chapters.size && !state.chapterBlocks.containsKey(nextChapter)) {
-                            Log.d("ReaderNav", "ScrollMode: Loading chapter $nextChapter")
-                            viewModel.getBlocks(nextChapter)
-                        }
-                    }
-                }
-            }
-    }
-
-    LaunchedEffect(lazyListState) {
-        snapshotFlow {
-            val idx = lazyListState.firstVisibleItemIndex
-            val block = globalBlocks.getOrNull(idx)
-            Pair(idx, block?.chapterIndex ?: -1)
-        }.collect { (idx, chIdx) ->
-            if (chIdx >= 0 && idx + 20 < globalBlocks.size) {
-                val currentChapterBlocks = globalBlocks.filter { it.chapterIndex == chIdx }
-                val currentBlockInChapter = globalBlocks.indexOfFirst { it.chapterIndex == chIdx && it.blockIndexInChapter == globalBlocks[idx].blockIndexInChapter }
-                val chapterBlockCount = currentChapterBlocks.size
-                if (currentBlockInChapter > chapterBlockCount * 2 / 3) {
-                    val nextCh = chIdx + 1
-                    if (nextCh < book.chapters.size && !state.chapterBlocks.containsKey(nextCh)) {
-                        Log.d("ReaderNav", "ScrollMode: Early loading chapter $nextCh (near end of ch$chIdx)")
-                        viewModel.getBlocks(nextCh)
-                    }
-                }
-            }
+    val chapterTotalChars = remember(globalBlocks) {
+        val map = mutableMapOf<Int, Int>()
+        for (gb in globalBlocks) {
+            map[gb.chapterIndex] = (map[gb.chapterIndex] ?: 0) + gb.block.getTextContent().length
         }
+        map
     }
+
+    val highlightsByChapterAndBlock = remember(state.highlights) {
+        state.highlights.groupBy { it.chapterIndex to it.blockIndex }
+    }
+
+    val currentGlobalBlocks by rememberUpdatedState(globalBlocks)
+    val currentChapterTotalChars by rememberUpdatedState(chapterTotalChars)
+    val currentState by rememberUpdatedState(state)
 
     LaunchedEffect(state.currentChapter) {
-        for (i in 0..3) {
-            val chIdx = state.currentChapter + i
-            if (chIdx < book.chapters.size && !state.chapterBlocks.containsKey(chIdx)) {
-                viewModel.getBlocks(chIdx)
-            }
+        viewModel.ensureNeighborChapters(
+            center = state.currentChapter,
+            forwardNonEmpty = 3,
+            backwardNonEmpty = 2
+        )
+    }
+
+    val currentChapterBlocks = state.chapterBlocks[state.currentChapter]
+    val waitingForCurrentChapter = currentChapterBlocks == null
+
+    val bookHasNoContent = book.chapters.isNotEmpty() &&
+        book.chapters.indices.all { state.chapterBlocks[it]?.isEmpty() == true }
+    if (bookHasNoContent) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = stringResource(R.string.reader_no_content),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary
+            )
         }
+        return
+    }
+
+    if (globalBlocks.isEmpty() || waitingForCurrentChapter) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
     }
 
     var isRestoring by remember { mutableStateOf(true) }
     var lastHandledRestoreTrigger by remember { mutableLongStateOf(-1L) }
 
+    LaunchedEffect(lazyListState) {
+        snapshotFlow { lazyListState.firstVisibleItemIndex }
+            .collect { index ->
+                val blocks = currentGlobalBlocks
+                val currentBlock = blocks.getOrNull(index) ?: return@collect
+                val chIdx = currentBlock.chapterIndex
+                // Подгружаем следующие непустые главы, пропуская пустые, чтобы список не «обрывался».
+                viewModel.ensureNeighborChapters(
+                    center = chIdx,
+                    forwardNonEmpty = 2,
+                    backwardNonEmpty = 1
+                )
+            }
+    }
+
     LaunchedEffect(state.lastPositionRestoreTrigger, globalBlocks) {
-        if (globalBlocks.isEmpty()) {
+        if (globalBlocks.isEmpty()) return@LaunchedEffect
+
+        if (state.lastPositionRestoreTrigger == lastHandledRestoreTrigger) {
             isRestoring = false
             return@LaunchedEffect
         }
 
-        val triggerChanged = state.lastPositionRestoreTrigger != lastHandledRestoreTrigger
-
-        // Если блоков для текущей главы стало больше, но мы ещё не восстановили позицию — пробуем снова.
-        // Если триггер не менялся и мы уже восстанавливались — выходим.
-        if (!triggerChanged && lastHandledRestoreTrigger == state.lastPositionRestoreTrigger) {
-            isRestoring = false
-            return@LaunchedEffect
-        }
-
-        val targetIdx = findRestoreIndex(
+        val s = currentState
+        val targetIdx = findRestoreIndexOrNearest(
             items = globalBlocks.map {
                 RestoreAnchor(it.chapterIndex, it.offsetInChapter, it.blockIndexInChapter)
             },
-            chapterIndex = state.currentChapter,
-            offset = state.textOffset,
-            savedIndexInChapter = state.scrollY
+            chapterIndex = s.currentChapter,
+            offset = s.textOffset,
+            savedIndexInChapter = s.scrollY,
+            chapterKnownEmpty = s.chapterBlocks[s.currentChapter]?.isEmpty() == true
         )
 
-        if (targetIdx >= 0) {
-            Log.d("ReaderNav", "ScrollMode: Restoring to index $targetIdx (block=${state.scrollY})")
+        if (targetIdx < 0) {
             isRestoring = true
-            // Сначала скроллим к элементу без смещения, чтобы элементы замерились,
-            // затем применяем точное пиксельное смещение
-            lazyListState.scrollToItem(targetIdx)
-            delay(100)
-            lazyListState.scrollToItem(targetIdx, state.scrollOffset)
-            lastHandledRestoreTrigger = state.lastPositionRestoreTrigger
-
-            // Ждём, пока список реально дойдёт до целевого элемента, и только тогда
-            // снимаем флаг восстановления.
-            var waited = 0L
-            while (waited < 2000L && lazyListState.firstVisibleItemIndex != targetIdx) {
-                delay(100)
-                waited += 100
-            }
+            return@LaunchedEffect
         }
-        // Если targetIdx < 0 — не сохраняем lastHandledRestoreTrigger,
-        // чтобы при дозагрузке глав LaunchedEffect сработал снова
-        isRestoring = false
 
-        // После восстановления фиксируем фактическую позицию в базе
-        val saveIdx = if (targetIdx >= 0 && targetIdx < globalBlocks.size) targetIdx else lazyListState.firstVisibleItemIndex
-        if (saveIdx >= 0 && saveIdx < globalBlocks.size) {
-            val block = globalBlocks[saveIdx]
-            val chBlocks = globalBlocks.filter { pg -> pg.chapterIndex == block.chapterIndex }
-            val totalChars = chBlocks.sumOf { it.block.getTextContent().length }
-            val charPct = if (totalChars > 0) (block.offsetInChapter * 100 / totalChars).coerceIn(0, 100) else 0
-            viewModel.onEvent(ReaderEvent.ScrollProgress(
+        Log.d("ReaderNav", "ScrollMode: Restoring to index $targetIdx (ch=${s.currentChapter}, block=${s.scrollY}, offset=${s.scrollOffset})")
+        isRestoring = true
+        try {
+            lazyListState.scrollToItem(targetIdx)
+            delay(50)
+            lazyListState.scrollToItem(targetIdx, s.scrollOffset)
+            lastHandledRestoreTrigger = s.lastPositionRestoreTrigger
+        } finally {
+            isRestoring = false
+        }
+
+        val block = globalBlocks[targetIdx]
+        if (block.chapterIndex != s.currentChapter) {
+            viewModel.onEvent(ReaderEvent.ChapterChanged(block.chapterIndex, resetPosition = false))
+        }
+        val totalChars = currentChapterTotalChars[block.chapterIndex] ?: 0
+        val charPct = if (totalChars > 0) (block.offsetInChapter * 100 / totalChars).coerceIn(0, 100) else 0
+        viewModel.onEvent(
+            ReaderEvent.ScrollProgress(
                 charPct,
                 block.blockIndexInChapter,
                 lazyListState.firstVisibleItemScrollOffset,
                 block.offsetInChapter
-            ))
+            )
+        )
+    }
+
+    var previousBlockCount by remember { mutableStateOf(globalBlocks.size) }
+    var previousFirstChapter by remember { mutableStateOf(globalBlocks.firstOrNull()?.chapterIndex ?: 0) }
+    LaunchedEffect(globalBlocks) {
+        val firstCh = globalBlocks.firstOrNull()?.chapterIndex ?: 0
+        val addedAbove = firstCh < previousFirstChapter
+        val diff = globalBlocks.size - previousBlockCount
+        if (!isRestoring && addedAbove && diff > 0 && !lazyListState.isScrollInProgress) {
+            val s = currentState
+            val anchoredIdx = findRestoreIndex(
+                items = globalBlocks.map {
+                    RestoreAnchor(it.chapterIndex, it.offsetInChapter, it.blockIndexInChapter)
+                },
+                chapterIndex = s.currentChapter,
+                offset = s.textOffset,
+                savedIndexInChapter = s.scrollY
+            )
+            if (anchoredIdx >= 0 && anchoredIdx != lazyListState.firstVisibleItemIndex) {
+                isRestoring = true
+                try {
+                    lazyListState.scrollToItem(anchoredIdx, s.scrollOffset)
+                } finally {
+                    isRestoring = false
+                }
+            }
         }
+        previousBlockCount = globalBlocks.size
+        previousFirstChapter = firstCh
     }
 
     LaunchedEffect(lazyListState) {
         snapshotFlow {
-            lazyListState.firstVisibleItemIndex
-        }.collect { index ->
-            if (!isRestoring && index >= 0 && index < globalBlocks.size) {
-                val block = globalBlocks[index]
+            Triple(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset, isRestoring)
+        }.collect { (index, scrollOffsetPx, restoring) ->
+            if (restoring) return@collect
+            val blocks = currentGlobalBlocks
+            val s = currentState
+            val block = blocks.getOrNull(index) ?: return@collect
 
-                if (block.chapterIndex != state.currentChapter) {
-                    Log.d("ReaderNav", "ScrollMode: Chapter changed to ${block.chapterIndex} via scroll")
-                    viewModel.onEvent(ReaderEvent.ChapterChanged(block.chapterIndex, resetPosition = false))
-                }
+            if (block.chapterIndex != s.currentChapter) {
+                Log.d("ReaderNav", "ScrollMode: Chapter changed to ${block.chapterIndex} via scroll")
+                viewModel.onEvent(ReaderEvent.ChapterChanged(block.chapterIndex, resetPosition = false))
+            }
 
-                val chBlocks = globalBlocks.filter { it.chapterIndex == block.chapterIndex }
-                val totalChars = chBlocks.sumOf { it.block.getTextContent().length }
-                val charPct = if (totalChars > 0) (block.offsetInChapter * 100 / totalChars).coerceIn(0, 100) else 0
-                viewModel.onEvent(ReaderEvent.ScrollProgress(
+            val totalChars = currentChapterTotalChars[block.chapterIndex] ?: 0
+            val charPct = if (totalChars > 0) (block.offsetInChapter * 100 / totalChars).coerceIn(0, 100) else 0
+            viewModel.onEvent(
+                ReaderEvent.ScrollProgress(
                     charPct,
                     block.blockIndexInChapter,
-                    lazyListState.firstVisibleItemScrollOffset,
+                    scrollOffsetPx,
                     block.offsetInChapter
-                ))
-            }
+                )
+            )
         }
     }
 
     LazyColumn(
         state = lazyListState,
-        contentPadding = PaddingValues(horizontal = settings.margins.dp, vertical = settings.margins.dp + cutoutTopDp),
+        contentPadding = PaddingValues(
+            start = settings.margins.dp + startInsetDp,
+            end = settings.margins.dp + endInsetDp,
+            top = settings.margins.dp + topInsetDp,
+            bottom = settings.margins.dp + bottomInsetDp + 64.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(count = globalBlocks.size, key = { index ->
+        items(
+            count = globalBlocks.size,
+            key = { index ->
+                val gb = globalBlocks[index]
+                "ch${gb.chapterIndex}_b${gb.blockIndexInChapter}"
+            }
+        ) { index ->
             val gb = globalBlocks[index]
-            "ch${gb.chapterIndex}_b${gb.blockIndexInChapter}"
-        }) { index ->
-            val gb = globalBlocks[index]
+            val blockHls = highlightsByChapterAndBlock[gb.chapterIndex to gb.blockIndexInChapter].orEmpty()
             BlockComposable(
                 block = gb.block,
-                fontSize = settings.fontSize,
-                lineHeight = settings.lineHeight,
+                chapterIndex = gb.chapterIndex,
+                settings = settings,
                 colors = colors,
+                blockHighlights = blockHls,
+                activeSelection = state.activeSelection,
                 isSelectionMode = state.isSelectingTtsStartPosition,
                 isCurrentTtsBlock = state.currentTtsChapter == gb.chapterIndex && state.currentTtsBlockIndex == gb.blockIndexInChapter,
                 onTtsClick = { viewModel.onEvent(ReaderEvent.StartTts(gb.chapterIndex, gb.blockIndexInChapter)) },
-                onToggleImmersive = onToggleImmersive
+                onToggleImmersive = onToggleImmersive,
+                onSelectTextRange = { ch, bl, sChar, eChar ->
+                    viewModel.onEvent(ReaderEvent.SelectTextRange(ch, bl, sChar, eChar))
+                },
+                onHighlightTap = { hl ->
+                    viewModel.onEvent(ReaderEvent.SelectExistingHighlight(hl))
+                },
+                onClearSelection = {
+                    viewModel.onEvent(ReaderEvent.ClearTextSelection)
+                }
             )
         }
 

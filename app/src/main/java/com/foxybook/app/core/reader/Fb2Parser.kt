@@ -18,6 +18,7 @@ import java.util.zip.ZipInputStream
 
 class Fb2Parser(private val context: Context? = null) {
 
+    private val cacheLock = Any()
     private var cachedDoc: Document? = null
     private var cachedUri: Uri? = null
     private var cachedImageMap: Map<String, String>? = null
@@ -75,20 +76,26 @@ class Fb2Parser(private val context: Context? = null) {
         }
     }
 
-    private fun getDocument(context: Context, uri: Uri): Document? {
-        if (cachedUri == uri && cachedDoc != null) return cachedDoc
-        val xml = readFb2Xml(context, uri) ?: return null
+    private fun getDocument(context: Context, uri: Uri): Document? = synchronized(cacheLock) {
+        if (cachedUri == uri && cachedDoc != null) return@synchronized cachedDoc
+        val xml = readFb2Xml(context, uri) ?: return@synchronized null
         cachedDoc = Jsoup.parse(xml, "", Parser.xmlParser())
         cachedUri = uri
         cachedImageMap = null
-        return cachedDoc
+        cachedDoc
     }
 
-    private fun getImageMap(doc: Document, bookId: Int): Map<String, String> {
-        cachedImageMap?.let { return it }
+    private fun getImageMap(doc: Document, bookId: Int): Map<String, String> = synchronized(cacheLock) {
+        cachedImageMap?.let { return@synchronized it }
         val map = extractBinaryImages(doc, bookId)
         cachedImageMap = map
-        return map
+        map
+    }
+
+    fun clearCache() = synchronized(cacheLock) {
+        cachedDoc = null
+        cachedUri = null
+        cachedImageMap = null
     }
 
     private fun extractBinaryImages(doc: Document, bookId: Int): Map<String, String> {
@@ -156,9 +163,15 @@ class Fb2Parser(private val context: Context? = null) {
                     }
                     sb.append("</div>")
                 }
-                "cite", "blockquote" -> {
+                "cite", "blockquote", "epigraph", "annotation" -> {
                     sb.append("<blockquote>")
-                    child.select("p").forEach { p -> sb.append("<p>").append(escapeHtml(p.text())).append("</p>") }
+                    child.children().forEach { inner ->
+                        when (inner.tagName()) {
+                            "p", "text-author" -> sb.append("<p>").append(processInlineElements(inner, imageMap)).append("</p>")
+                            "subtitle" -> sb.append("<h3>").append(processInlineElements(inner, imageMap)).append("</h3>")
+                            "empty-line" -> sb.append("<br/>")
+                        }
+                    }
                     sb.append("</blockquote>")
                 }
             }
@@ -192,7 +205,8 @@ class Fb2Parser(private val context: Context? = null) {
         Log.d(TAG, "readFb2Xml: uri=$uri")
         return try {
             val stream = if (uri.scheme == "file") {
-                File(uri.path!!).inputStream()
+                val path = uri.path ?: return null
+                File(path).inputStream()
             } else {
                 context.contentResolver.openInputStream(uri)
             } ?: run {

@@ -6,7 +6,14 @@ import kotlinx.serialization.Serializable
 
 data class NewBooksPage(
     val books: List<Book>,
-    val nextPageUrl: String?
+    val nextPageUrl: String?,
+    val navEntries: List<OpdsNavItem> = emptyList()
+)
+
+@Serializable
+data class OpdsNavItem(
+    val title: String,
+    val url: String
 )
 
 // ─── Network Models ───
@@ -22,7 +29,10 @@ data class Book(
     val genres: List<String> = emptyList(),
     val sequenceNumber: Int = 0,
     val description: String = "",
-    val formats: List<String> = emptyList()
+    val formats: List<String> = emptyList(),
+    val downloadLinks: Map<String, String> = emptyMap(),
+    val detailsUrl: String = "",
+    val catalogId: String = ""
 )
 
 @Serializable
@@ -39,7 +49,8 @@ data class BookInfo(
     val description: String,
     val genres: List<BookGenre>,
     val coverUrl: String = "",
-    val availableFormats: List<String> = emptyList()
+    val availableFormats: List<String> = emptyList(),
+    val downloadLinks: Map<String, String> = emptyMap()
 )
 
 enum class BookFormat(val extension: String, val mimeType: String) {
@@ -133,6 +144,48 @@ data class Bookmark(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+enum class HighlightColor(val key: String) {
+    NONE("NONE"),
+    YELLOW("YELLOW"),
+    GREEN("GREEN"),
+    BLUE("BLUE"),
+    PINK("PINK"),
+    PURPLE("PURPLE");
+
+    companion object {
+        val PALETTE = listOf(YELLOW, GREEN, BLUE, PINK, PURPLE)
+
+        fun safeValueOf(key: String?): HighlightColor =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: YELLOW
+    }
+}
+
+@Serializable
+data class TextHighlight(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val bookId: Int,
+    val bookTitle: String = "",
+    val bookAuthor: String = "",
+    val bookFormat: String = "",
+    val bookFilePath: String = "",
+    val chapterIndex: Int,
+    val chapterTitle: String = "",
+    val blockIndex: Int,
+    val startChar: Int,
+    val endChar: Int,
+    val selectedText: String,
+    val color: String = HighlightColor.YELLOW.key,
+    val note: String = "",
+    val tag: String = "",
+    val isQuoteBookmark: Boolean = false,
+    val pageIndex: Int = 0,
+    val scrollPosition: Int = 0,
+    val scrollOffset: Int = 0,
+    val textOffset: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 // ─── Reader Models ───
 
 enum class ReaderMode { HORIZONTAL, VERTICAL;
@@ -144,7 +197,7 @@ enum class ReaderMode { HORIZONTAL, VERTICAL;
     }
 }
 
-enum class ReaderTheme { LIGHT, DARK, SYSTEM, AMOLED;
+enum class ReaderTheme { LIGHT, SEPIA, DARK, SYSTEM, AMOLED;
 
     companion object {
         fun safeValueOf(name: String): ReaderTheme {
@@ -231,12 +284,81 @@ data class ParsedBook(
     val filePath: String = ""
 )
 
-// ─── Book Source ───
+// ─── OPDS Catalogs ───
 
-enum class BookSource(val label: String) {
-    FLIBUSTA("Flibusta"),
-    COOLLIB("CoolLib"),
-    FANTASY_WORLDS("Fantasy-worlds")
+@Serializable
+enum class CatalogPresetType {
+    FLIBUSTA_ENGINE,
+    FANTASY_WORLDS,
+    GENERIC_OPDS
+}
+
+@Serializable
+data class OpdsCatalog(
+    val id: String,
+    val name: String,
+    val url: String,
+    val mirrors: List<String> = emptyList(),
+    val presetType: CatalogPresetType = CatalogPresetType.GENERIC_OPDS,
+    val newBooksUrl: String? = null,
+    val searchTemplate: String? = null,
+    val genresUrl: String? = null,
+    val username: String? = null,
+    val password: String? = null,
+    val isBuiltInDefault: Boolean = false
+) {
+    /** Базовые URL каталога (основной + зеркала) без завершающего слэша. */
+    fun allBaseUrls(): List<String> = (listOf(url) + mirrors)
+        .map { it.trim().trimEnd('/') }
+        .filter { it.isNotBlank() }
+        .distinct()
+
+    val supportsBookSearch: Boolean
+        get() = presetType != CatalogPresetType.GENERIC_OPDS || !searchTemplate.isNullOrBlank()
+
+    val supportsAuthorsSearch: Boolean
+        get() = presetType != CatalogPresetType.GENERIC_OPDS
+
+    val supportsSeriesSearch: Boolean
+        get() = presetType != CatalogPresetType.GENERIC_OPDS
+
+    val supportsGenresSearch: Boolean
+        get() = presetType != CatalogPresetType.GENERIC_OPDS || !genresUrl.isNullOrBlank()
+}
+
+object DefaultOpdsCatalogs {
+    const val FLIBUSTA_ID = "builtin_flibusta"
+    const val COOLLIB_ID = "builtin_coollib"
+    const val FANTASY_WORLDS_ID = "builtin_fantasy_worlds"
+
+    val FLIBUSTA = OpdsCatalog(
+        id = FLIBUSTA_ID,
+        name = "Flibusta",
+        url = "https://flibusta.site",
+        mirrors = listOf("https://flibusta.is"),
+        presetType = CatalogPresetType.FLIBUSTA_ENGINE,
+        isBuiltInDefault = true
+    )
+
+    val COOLLIB = OpdsCatalog(
+        id = COOLLIB_ID,
+        name = "CoolLib",
+        url = "https://coollib.net",
+        mirrors = listOf("https://coollib.cc"),
+        presetType = CatalogPresetType.FLIBUSTA_ENGINE,
+        isBuiltInDefault = true
+    )
+
+    val FANTASY_WORLDS = OpdsCatalog(
+        id = FANTASY_WORLDS_ID,
+        name = "Fantasy-Worlds",
+        url = "https://fantasy-worlds.org",
+        mirrors = emptyList(),
+        presetType = CatalogPresetType.FANTASY_WORLDS,
+        isBuiltInDefault = true
+    )
+
+    val ALL = listOf(FLIBUSTA, COOLLIB, FANTASY_WORLDS)
 }
 
 // ─── Start Screen ───

@@ -2,13 +2,17 @@ package com.foxybook.app.core.network
 
 import android.content.Context
 import android.util.Log
-import com.foxybook.app.core.models.BookSource
+import com.foxybook.app.core.models.CatalogPresetType
+import com.foxybook.app.core.models.DefaultOpdsCatalogs
+import com.foxybook.app.core.models.OpdsCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Cache
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
+import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -98,61 +102,90 @@ class OkHttpClientProvider(context: Context) {
     val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
 
-    /**
-     * Порядок зеркал — это порядок предпочтения: первым идёт проверенное
-     * отвечающее зеркало. У flibusta домен flibusta.is регулярно не отвечает
-     * (проверено: connect висит 20+ с), поэтому он идёт вторым и почти всегда
-     * отсекается по [unhealthyUntil].
-     */
-    private val flibustaMirrors = listOf(
-<<<<<<< HEAD
-        "https://flibusta.is", "https://flibusta.site"
-=======
-        "https://flibusta.site", "https://flibusta.is"
->>>>>>> d24a20e (FoxyBook v1.9)
-    )
-
-    private val coollibMirrors = listOf(
-        "https://coollib.net", "https://coollib.cc"
-    )
-
-    private val fantasyWorldsMirrors = listOf(
-        "https://fantasy-worlds.org"
-    )
-
     /** Зеркала, признанные недоступными: метка времени, до которой зеркало не берём. */
     private val unhealthyUntil = ConcurrentHashMap<String, Long>()
 
+    /** Basic Auth заголовки по хосту/порту для защищённых OPDS-каталогов (и их обложек). */
+    private val credentialsByAuthority = ConcurrentHashMap<String, String>()
+
     @Volatile
-    var activeSource: BookSource = BookSource.FLIBUSTA
+    var activeCatalog: OpdsCatalog? = DefaultOpdsCatalogs.FLIBUSTA
         private set
 
     @Volatile
-    var activeMirror: String = flibustaMirrors[0]
+    var activeMirror: String = DefaultOpdsCatalogs.FLIBUSTA.url
         private set
 
-    fun switchSource(source: BookSource) {
-        if (source == activeSource) return
-        activeSource = source
-        activeMirror = when (source) {
-            BookSource.FLIBUSTA -> flibustaMirrors[0]
-            BookSource.COOLLIB -> coollibMirrors[0]
-            BookSource.FANTASY_WORLDS -> fantasyWorldsMirrors[0]
+    private fun normalizedOriginOrRoot(catalog: OpdsCatalog): String {
+        val raw = catalog.allBaseUrls().firstOrNull() ?: return ""
+        if (catalog.presetType == CatalogPresetType.GENERIC_OPDS) {
+            return raw.trimEnd('/')
         }
-        Log.d(TAG, "Source: $activeSource, mirror: $activeMirror")
+        // Для движков Flibusta / Fantasy-Worlds базой является origin (без /opds)
+        return originOf(raw) ?: raw.trimEnd('/')
+    }
+
+    fun switchCatalog(catalog: OpdsCatalog?) {
+        activeCatalog = catalog
+        if (catalog == null) {
+            activeMirror = ""
+            Log.d(TAG, "Catalog cleared (none selected)")
+            return
+        }
+        registerCredentials(catalog)
+        val first = normalizedOriginOrRoot(catalog)
+        activeMirror = first
+        Log.d(TAG, "Catalog: ${catalog.name} (${catalog.presetType}), mirror: $activeMirror")
+    }
+
+    fun updateCatalogCredentials(catalogs: List<OpdsCatalog>) {
+        credentialsByAuthority.clear()
+        catalogs.forEach { registerCredentials(it) }
+    }
+
+    private fun registerCredentials(catalog: OpdsCatalog) {
+        val user = catalog.username?.takeIf { it.isNotBlank() } ?: return
+        val pass = catalog.password.orEmpty()
+        val auth = Credentials.basic(user, pass, Charsets.UTF_8)
+        catalog.allBaseUrls().forEach { baseUrl ->
+            baseUrl.toHttpUrlOrNull()?.let { parsed ->
+                credentialsByAuthority["${parsed.host}:${parsed.port}"] = auth
+                credentialsByAuthority[parsed.host] = auth
+            }
+        }
     }
 
     fun switchMirror(newMirror: String) {
-        if (newMirror != activeMirror) {
-            Log.d(TAG, "Mirror: $activeMirror -> $newMirror")
-            activeMirror = newMirror
+        val clean = if (activeCatalog?.presetType == CatalogPresetType.GENERIC_OPDS) {
+            newMirror.trimEnd('/')
+        } else {
+            originOf(newMirror) ?: newMirror.trimEnd('/')
+        }
+        if (clean.isNotBlank() && clean != activeMirror) {
+            Log.d(TAG, "Mirror: $activeMirror -> $clean")
+            activeMirror = clean
         }
     }
 
-    fun getMirrors(): List<String> = when (activeSource) {
-        BookSource.FLIBUSTA -> flibustaMirrors
-        BookSource.COOLLIB -> coollibMirrors
-        BookSource.FANTASY_WORLDS -> fantasyWorldsMirrors
+    fun getMirrors(): List<String> {
+        val catalog = activeCatalog ?: return emptyList()
+        val urls = catalog.allBaseUrls()
+        return if (catalog.presetType == CatalogPresetType.GENERIC_OPDS) {
+            urls
+        } else {
+            urls.map { originOf(it) ?: it }.distinct()
+        }
+    }
+
+    private fun originOf(url: String): String? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        val defaultPort = (parsed.scheme == "http" && parsed.port == 80) ||
+            (parsed.scheme == "https" && parsed.port == 443)
+        return if (defaultPort) {
+            "${parsed.scheme}://${parsed.host}"
+        } else {
+            "${parsed.scheme}://${parsed.host}:${parsed.port}"
+        }
     }
 
     /**
@@ -164,7 +197,7 @@ class OkHttpClientProvider(context: Context) {
     private fun mirrorKey(url: String): String {
         val host = hostOf(url).orEmpty()
         val known = getMirrors().firstOrNull { hostOf(it) == host }
-        return (known ?: url.substringBefore('/')).trimEnd('/')
+        return (known ?: originOf(url) ?: url.substringBefore('/')).trimEnd('/')
     }
 
     fun isMirrorHealthy(mirror: String): Boolean {
@@ -194,13 +227,14 @@ class OkHttpClientProvider(context: Context) {
      */
     fun getBaseUrl(): String {
         val preferred = activeMirror
-        if (isMirrorHealthy(preferred)) return preferred
+        if (preferred.isNotBlank() && isMirrorHealthy(preferred)) return preferred
         val fallback = getMirrors().firstOrNull { it != preferred && isMirrorHealthy(it) }
         return fallback ?: preferred
     }
 
     fun switchToNextMirror(): String {
         val mirrors = getMirrors()
+        if (mirrors.isEmpty()) return activeMirror
         val currentIndex = mirrors.indexOf(activeMirror)
         if (currentIndex < 0) return activeMirror
         val nextIndex = (currentIndex + 1) % mirrors.size
@@ -217,48 +251,10 @@ class OkHttpClientProvider(context: Context) {
      * чередовать нечем (тогда повторяем тот же хост — дешевле, чем висеть
      * на заведомо мёртвом зеркале).
      */
-<<<<<<< HEAD
-    fun fetchWithMirrorRetry(
-        url: String,
-        client: OkHttpClient = this.client,
-        maxRetries: Int = MAX_MIRROR_RETRIES
-    ): String {
-        var currentUrl = url
-        var lastError: String = "Неизвестная ошибка"
-        for (attempt in 0 until maxRetries) {
-            try {
-                val request = Request.Builder().url(currentUrl).build()
-                val response = client.newCall(request).execute()
-                if (response.isSuccessful) {
-                    return response.body?.string() ?: ""
-                }
-                val code = response.code
-                lastError = "HTTP $code"
-                response.close()
-                if (code in listOf(502, 503, 504, 429, 403) && attempt < maxRetries - 1) {
-                    Log.w(TAG, "HTTP $code on ${getBaseUrl()}, switching mirror (attempt ${attempt + 1})")
-                    currentUrl = currentUrl.replace(Regex("https?://[^/]+"), switchToNextMirror())
-                    continue
-                }
-                throw Exception("$lastError на ${getBaseUrl()}")
-            } catch (e: Exception) {
-                if (e is java.util.concurrent.CancellationException) throw e
-                lastError = e.message ?: "Ошибка сети"
-                if (attempt < maxRetries - 1) {
-                    Log.w(TAG, "Request failed: ${e.message}, switching mirror")
-                    currentUrl = currentUrl.replace(Regex("https?://[^/]+"), switchToNextMirror())
-                } else {
-                    throw Exception("${e.message} (все зеркала исчерпаны)")
-                }
-            }
-        }
-        throw Exception(lastError)
-=======
     private fun nextUsableMirror(currentKey: String): String? {
         val mirrors = getMirrors()
         if (mirrors.size < 2) return null
         return mirrors.firstOrNull { mirrorKey(it) != currentKey && isMirrorHealthy(it) }
->>>>>>> d24a20e (FoxyBook v1.9)
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -339,11 +335,55 @@ class OkHttpClientProvider(context: Context) {
         throw IOException(lastError)
     }
 
-    fun hostOf(url: String): String? = url.substringAfter("://", "").substringBefore('/')
+    fun hostOf(url: String): String? = url.toHttpUrlOrNull()?.host
+        ?: url.substringAfter("://", "").substringBefore('/').substringBefore(':').ifBlank { null }
 
     private fun replaceHost(url: String, newBase: String): String {
+        val parsedUrl = url.toHttpUrlOrNull()
+        val parsedNew = newBase.toHttpUrlOrNull()
+        if (parsedUrl != null && parsedNew != null) {
+            return parsedUrl.newBuilder()
+                .scheme(parsedNew.scheme)
+                .host(parsedNew.host)
+                .port(parsedNew.port)
+                .build()
+                .toString()
+        }
         val host = hostOf(url) ?: return url
         return url.replaceFirst(host, hostOf(newBase).orEmpty())
+    }
+
+    data class ProbeResult(
+        val statusCode: Int,
+        val finalUrl: String,
+        val contentType: String,
+        val body: String
+    ) {
+        val isSuccessful: Boolean get() = statusCode in 200..299
+    }
+
+    /** Прямой запрос для проверки/обнаружения пользовательского OPDS-каталога. */
+    suspend fun probeUrl(
+        url: String,
+        username: String? = null,
+        password: String? = null
+    ): ProbeResult {
+        val builder = Request.Builder().url(url)
+        if (!username.isNullOrBlank()) {
+            builder.header("Authorization", Credentials.basic(username, password.orEmpty(), Charsets.UTF_8))
+        }
+        val response = client.newBuilder()
+            .cache(null)
+            .build()
+            .executeCancellable(builder.build())
+        return response.use { resp ->
+            ProbeResult(
+                statusCode = resp.code,
+                finalUrl = resp.request.url.toString(),
+                contentType = resp.header("Content-Type").orEmpty(),
+                body = resp.body?.string().orEmpty()
+            )
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -364,10 +404,26 @@ class OkHttpClientProvider(context: Context) {
     )
 
     private fun baseInterceptor(extraHeaders: Map<String, String> = emptyMap()) = Interceptor { chain ->
-        val builder = chain.request().newBuilder()
+        val original = chain.request()
+        val builder = original.newBuilder()
             .header("User-Agent", USER_AGENT)
             .header("Connection", "keep-alive")
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+
+        if (original.header("Authorization") == null) {
+            val url = original.url
+            val auth = credentialsByAuthority["${url.host}:${url.port}"]
+                ?: credentialsByAuthority[url.host]
+                ?: activeCatalog?.let { cat ->
+                    val user = cat.username?.takeIf { it.isNotBlank() }
+                    if (user != null && cat.allBaseUrls().any { it.toHttpUrlOrNull()?.host == url.host }) {
+                        Credentials.basic(user, cat.password.orEmpty(), Charsets.UTF_8)
+                    } else null
+                }
+            if (auth != null) {
+                builder.header("Authorization", auth)
+            }
+        }
         chain.proceed(builder.build())
     }
 
@@ -422,39 +478,12 @@ class OkHttpClientProvider(context: Context) {
     val downloadClient: OkHttpClient get() = downloadClientLazy
 
     fun createDownloadClient(): OkHttpClient {
-<<<<<<< HEAD
-        return createClient(connectSeconds = DOWNLOAD_CONNECT_TIMEOUT, readSeconds = DOWNLOAD_READ_TIMEOUT, writeSeconds = DOWNLOAD_WRITE_TIMEOUT)
-    }
-
-    companion object {
-        /** Размер HTTP-кеша */
-        const val HTTP_CACHE_SIZE = 20L * 1024L * 1024L
-        /** Таймаут подключения по умолчанию (с) */
-        const val DEFAULT_CONNECT_TIMEOUT = 30L
-        /** Таймаут чтения по умолчанию (с) */
-        const val DEFAULT_READ_TIMEOUT = 30L
-        /** Таймаут записи по умолчанию (с) */
-        const val DEFAULT_WRITE_TIMEOUT = 30L
-        /** Таймаут подключения для скачивания (с) */
-        const val DOWNLOAD_CONNECT_TIMEOUT = 60L
-        /** Таймаут чтения для скачивания (с) */
-        const val DOWNLOAD_READ_TIMEOUT = 120L
-        /** Таймаут записи для скачивания (с) */
-        const val DOWNLOAD_WRITE_TIMEOUT = 60L
-        /** Максимальное количество ретраев при ошибке зеркала */
-        const val MAX_MIRROR_RETRIES = 3
-        /** Максимальное количество idle соединений */
-        const val MAX_IDLE_CONNECTIONS = 10
-        /** Время жизни idle соединения (мин) */
-        const val KEEP_ALIVE_DURATION = 5L
-=======
         return createClient(
             connectSeconds = DOWNLOAD_CONNECT_TIMEOUT,
             readSeconds = DOWNLOAD_READ_TIMEOUT,
             writeSeconds = DOWNLOAD_WRITE_TIMEOUT,
             callSeconds = 0
         )
->>>>>>> d24a20e (FoxyBook v1.9)
     }
 
     companion object {

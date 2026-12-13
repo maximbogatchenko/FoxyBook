@@ -1,11 +1,12 @@
 package com.foxybook.app.features.reader.manager
 
+import com.foxybook.app.core.models.ReaderMode
 import com.foxybook.app.core.reader.ContentBlock
 import com.foxybook.app.features.reader.ReaderState
 import com.foxybook.app.features.reader.SearchResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -14,30 +15,37 @@ import kotlinx.coroutines.withContext
 
 class SearchManager {
 
-    private var searchJob: kotlinx.coroutines.Job? = null
+    private var searchJob: Job? = null
+    private var navJob: Job? = null
 
     fun performSearch(
         query: String,
         state: ReaderState,
         getBlocks: suspend (Int) -> List<ContentBlock>,
-        stateFlow: MutableStateFlow<ReaderState>
+        stateFlow: MutableStateFlow<ReaderState>,
+        scope: CoroutineScope
     ) {
-        // Отменяем предыдущий поиск, чтобы не было гонки
         searchJob?.cancel()
 
-        stateFlow.update { it.copy(searchQuery = query, searchResults = emptyList(), searchCurrentIndex = -1, searchIsSearching = true) }
+        stateFlow.update {
+            it.copy(
+                searchQuery = query,
+                searchResults = emptyList(),
+                searchCurrentIndex = -1,
+                searchIsSearching = true
+            )
+        }
         if (query.isBlank()) {
             stateFlow.update { it.copy(searchIsSearching = false) }
             return
         }
 
-        searchJob = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob()).launch {
+        searchJob = scope.launch(Dispatchers.IO) {
             try {
                 val book = state.book ?: return@launch
                 val results = mutableListOf<SearchResult>()
 
                 for (chapterIndex in book.chapters.indices) {
-                    // Проверяем отмену на каждой главе
                     if (!isActive) return@launch
 
                     val blocks = try {
@@ -47,7 +55,7 @@ class SearchManager {
                         continue
                     }
                     val chapterTitle = book.chapters[chapterIndex].title.ifBlank {
-                        state.chapterTitlesExtracted[chapterIndex] ?: "Глава ${chapterIndex + 1}"
+                        stateFlow.value.chapterTitlesExtracted[chapterIndex] ?: "Глава ${chapterIndex + 1}"
                     }
 
                     for (blockIndex in blocks.indices) {
@@ -79,8 +87,6 @@ class SearchManager {
                         searchIsSearching = false
                     )
                 }
-
-                // Не переходим к результату автоматически — ждём нажатия пользователя
             } catch (e: Exception) {
                 android.util.Log.e("SearchManager", "search error", e)
                 stateFlow.update { it.copy(searchIsSearching = false) }
@@ -102,45 +108,33 @@ class SearchManager {
 
         try {
             withContext(Dispatchers.IO) {
-                try { getBlocks(result.chapterIndex) } catch (_: Exception) { }
+                val blocks = try { getBlocks(result.chapterIndex) } catch (_: Exception) { emptyList() }
+                var offset = 0
+                for (i in blocks.indices) {
+                    if (i == result.blockIndex) break
+                    offset += blocks[i].getTextContent().length
+                }
+                val targetOffset = offset + result.matchStart
 
-                val mode = com.foxybook.app.core.models.ReaderMode.safeValueOf(state.settings.readerMode)
-                if (mode == com.foxybook.app.core.models.ReaderMode.HORIZONTAL) {
-                    val pages = state.chapterPages[result.chapterIndex]
-                    if (pages != null) {
-                        var offset = 0
-                        var targetPage = 0
-                        val blocks = try { getBlocks(result.chapterIndex) } catch (_: Exception) { emptyList() }
-                        for (i in blocks.indices) {
-                            val blockLen = blocks[i].getTextContent().length
-                            if (i == result.blockIndex) {
-                                targetPage = pages.indexOfFirst { it.startOffset <= offset && offset < it.endOffset }
-                                break
-                            }
-                            offset += blockLen
-                        }
-                        val pageIndex = targetPage.coerceAtLeast(0)
-
-                        withContext(Dispatchers.Main) {
-                            stateFlow.update {
-                                it.copy(
-                                    currentChapter = result.chapterIndex,
-                                    pageCurrent = pageIndex,
-                                    textOffset = offset,
-                                    positionRestored = true,
-                                    lastPositionRestoreTrigger = System.currentTimeMillis()
-                                )
-                            }
-                        }
+                val mode = ReaderMode.safeValueOf(stateFlow.value.settings.readerMode)
+                if (mode == ReaderMode.HORIZONTAL) {
+                    val pages = stateFlow.value.chapterPages[result.chapterIndex]
+                    val pageIndex = if (pages != null) {
+                        pages.indexOfFirst { targetOffset in it.startOffset until it.endOffset }
+                            .takeIf { it >= 0 } ?: 0
                     } else {
-                        withContext(Dispatchers.Main) {
-                            stateFlow.update {
-                                it.copy(
-                                    currentChapter = result.chapterIndex,
-                                    positionRestored = true,
-                                    lastPositionRestoreTrigger = System.currentTimeMillis()
-                                )
-                            }
+                        0
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        stateFlow.update {
+                            it.copy(
+                                currentChapter = result.chapterIndex,
+                                pageCurrent = pageIndex,
+                                textOffset = targetOffset,
+                                positionRestored = true,
+                                lastPositionRestoreTrigger = System.currentTimeMillis()
+                            )
                         }
                     }
                 } else {
@@ -150,22 +144,11 @@ class SearchManager {
                                 currentChapter = result.chapterIndex,
                                 scrollY = result.blockIndex,
                                 scrollOffset = 0,
-                                textOffset = result.matchStart,
+                                textOffset = targetOffset,
                                 positionRestored = true,
                                 lastPositionRestoreTrigger = System.currentTimeMillis()
                             )
                         }
-                    }
-                }
-
-                // Preload adjacent chapters
-                withContext(Dispatchers.Main) {
-                    stateFlow.update {
-                        it.copy(
-                            currentChapter = result.chapterIndex,
-                            positionRestored = true,
-                            lastPositionRestoreTrigger = System.currentTimeMillis()
-                        )
                     }
                 }
             }
@@ -174,18 +157,30 @@ class SearchManager {
         }
     }
 
-    fun navigateSearchResults(direction: Int, state: ReaderState, stateFlow: MutableStateFlow<ReaderState>,
-        getBlocks: suspend (Int) -> List<ContentBlock>
+    fun navigateSearchResults(
+        direction: Int,
+        state: ReaderState,
+        stateFlow: MutableStateFlow<ReaderState>,
+        getBlocks: suspend (Int) -> List<ContentBlock>,
+        scope: CoroutineScope
     ) {
         val results = state.searchResults
         if (results.isEmpty()) return
         val newIndex = (state.searchCurrentIndex + direction).coerceIn(0, results.size - 1)
-        kotlinx.coroutines.CoroutineScope(Dispatchers.Main + kotlinx.coroutines.SupervisorJob()).launch {
+        navJob?.cancel()
+        navJob = scope.launch(Dispatchers.Main) {
             try {
                 goToSearchResult(newIndex, state, stateFlow, getBlocks)
             } catch (e: Exception) {
                 android.util.Log.e("SearchManager", "navigateSearchResults error", e)
             }
         }
+    }
+
+    fun cancelAllJobs() {
+        searchJob?.cancel()
+        searchJob = null
+        navJob?.cancel()
+        navJob = null
     }
 }

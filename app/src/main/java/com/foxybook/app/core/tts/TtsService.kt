@@ -30,6 +30,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
     // TTS engine tracking
     private var currentEnginePackage: String? = null
     private var ttsReady = false
+    private var isForegroundActive = false
 
     // Sleep timer
     private var sleepTimerJob: Job? = null
@@ -144,8 +145,9 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
         if (tts == null) {
             Log.d("TtsService", "startReading: creating TTS")
-            tts = if (currentEnginePackage != null) {
-                TextToSpeech(this, this, currentEnginePackage!!)
+            val enginePkg = currentEnginePackage
+            tts = if (enginePkg != null) {
+                TextToSpeech(this, this, enginePkg)
             } else {
                 TextToSpeech(this, this)
             }
@@ -199,6 +201,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         updatePlaybackState(PlaybackState.STATE_PLAYING)
 
         val notification = createNotification()
+        isForegroundActive = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -215,6 +218,7 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
 
     fun stopReading() {
         isPaused = true
+        isForegroundActive = false
         tts?.stop()
         updatePlaybackState(PlaybackState.STATE_STOPPED)
         stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -362,7 +366,9 @@ class TtsService : Service(), TextToSpeech.OnInitListener {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         sleepTimerRemainingSeconds = 0L
-        updateNotification()
+        if (isForegroundActive) {
+            updateNotification()
+        }
     }
 
     fun getSleepTimerRemaining(): Long {

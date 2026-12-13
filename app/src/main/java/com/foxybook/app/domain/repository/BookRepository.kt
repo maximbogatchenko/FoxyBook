@@ -18,6 +18,8 @@ interface BookRepository {
 
     suspend fun getNewBooksNextPage(url: String): NewBooksPage
 
+    suspend fun browseCatalogFeed(url: String): NewBooksPage
+
     suspend fun searchBooks(query: String, limit: Int = 20): SearchPage<Book>
 
     suspend fun searchBooksNextPage(url: String, limit: Int = 20): SearchPage<Book>
